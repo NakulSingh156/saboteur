@@ -1,0 +1,437 @@
+{
+  "files": [
+    {
+      "artifactId": "agent_spec_saboteur-json",
+      "fingerprint": "fnv1a64:91dbe28123b93b26",
+      "id": "saboteur",
+      "kind": "agent_spec",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "contentType": "application/json",
+            "id": "saboteur",
+            "kind": "agent_spec"
+          }
+        }
+      },
+      "path": ".omega/framework/saboteur/agents/saboteur.json",
+      "uri": "omega://framework/saboteur-framework/agents/saboteur.json"
+    },
+    {
+      "artifactId": "workflow_saboteur-workflow-json",
+      "fingerprint": "fnv1a64:c46eebce7abcf6c8",
+      "id": "saboteur-workflow",
+      "kind": "workflow",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "contentType": "application/json",
+            "id": "saboteur-workflow",
+            "kind": "workflow"
+          }
+        }
+      },
+      "path": ".omega/framework/saboteur/workflows/saboteur-workflow.json",
+      "uri": "omega://framework/saboteur-framework/workflows/saboteur-workflow.json"
+    },
+    {
+      "artifactId": "eval_saboteur-framework-saboteur-agent-eval-json",
+      "fingerprint": "fnv1a64:b4242c79f93edc41",
+      "id": "saboteur-framework-saboteur-agent-eval",
+      "kind": "eval_suite",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "contentType": "application/json",
+            "id": "saboteur-framework-saboteur-agent-eval",
+            "kind": "eval_suite"
+          }
+        }
+      },
+      "path": ".omega/framework/saboteur/evals/saboteur-framework-saboteur-agent-eval.json",
+      "uri": "omega://framework/saboteur-framework/evals/saboteur-framework-saboteur-agent-eval.json"
+    },
+    {
+      "artifactId": "eval_saboteur-framework-saboteur-workflow-workflow-eval-json",
+      "fingerprint": "fnv1a64:4f3e60e275e34a53",
+      "id": "saboteur-framework-saboteur-workflow-workflow-eval",
+      "kind": "workflow_eval_suite",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "contentType": "application/json",
+            "id": "saboteur-framework-saboteur-workflow-workflow-eval",
+            "kind": "workflow_eval_suite"
+          }
+        }
+      },
+      "path": ".omega/framework/saboteur/workflow-evals/saboteur-framework-saboteur-workflow-workflow-eval.json",
+      "uri": "omega://framework/saboteur-framework/workflow-evals/saboteur-framework-saboteur-workflow-workflow-eval.json"
+    },
+    {
+      "artifactId": "custom_saboteur-framework-saboteur-agent-optimization-json",
+      "fingerprint": "fnv1a64:da62779056ac7733",
+      "id": "saboteur-framework-saboteur-agent-optimization",
+      "kind": "agent_optimization_plan",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "contentType": "application/json",
+            "id": "saboteur-framework-saboteur-agent-optimization",
+            "kind": "agent_optimization_plan"
+          }
+        }
+      },
+      "path": ".omega/framework/saboteur/optimizations/saboteur-framework-saboteur-agent-optimization.json",
+      "uri": "omega://framework/saboteur-framework/optimizations/saboteur-framework-saboteur-agent-optimization.json"
+    },
+    {
+      "artifactId": "custom_saboteur-framework-saboteur-workflow-workflow-optimization-json",
+      "fingerprint": "fnv1a64:90e81dbccafc80b8",
+      "id": "saboteur-framework-saboteur-workflow-workflow-optimization",
+      "kind": "workflow_optimization_plan",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "contentType": "application/json",
+            "id": "saboteur-framework-saboteur-workflow-workflow-optimization",
+            "kind": "workflow_optimization_plan"
+          }
+        }
+      },
+      "path": ".omega/framework/saboteur/optimizations/saboteur-framework-saboteur-workflow-workflow-optimization.json",
+      "uri": "omega://framework/saboteur-framework/optimizations/saboteur-framework-saboteur-workflow-workflow-optimization.json"
+    }
+  ],
+  "id": "saboteur-framework",
+  "metadata": {
+    "category": "engineering",
+    "omega": {
+      "framework": {
+        "agents": 1,
+        "bundleId": "saboteur-framework",
+        "evalSuites": 1,
+        "files": 6,
+        "manifest": "omega.framework",
+        "optimizationPlans": 2,
+        "releaseArtifacts": 6,
+        "releaseCommandPlan": {
+          "bundleId": "saboteur-framework",
+          "command": "omega",
+          "commands": [
+            {
+              "args": [
+                "omega",
+                "framework",
+                "check",
+                ".omega/framework/saboteur/omega.framework.json",
+                "--json"
+              ],
+              "id": "saboteur-framework-framework-check",
+              "label": "Check framework bundle",
+              "metadata": {
+                "bundleId": "saboteur-framework",
+                "kind": "framework_check"
+              },
+              "produces": [
+                ".omega/framework/saboteur-framework.framework-check.json"
+              ],
+              "stdoutPath": ".omega/framework/saboteur-framework.framework-check.json"
+            },
+            {
+              "args": [
+                "omega",
+                "eval",
+                "--spec",
+                ".omega/framework/saboteur/agents/saboteur.json",
+                "--suite",
+                ".omega/framework/saboteur/evals/saboteur-framework-saboteur-agent-eval.json",
+                "--json"
+              ],
+              "consumes": [
+                ".omega/framework/saboteur/agents/saboteur.json",
+                ".omega/framework/saboteur/evals/saboteur-framework-saboteur-agent-eval.json"
+              ],
+              "id": "saboteur-framework-saboteur-agent-eval-eval",
+              "label": "Run agent eval saboteur-framework-saboteur-agent-eval",
+              "metadata": {
+                "agentId": "saboteur",
+                "bundleId": "saboteur-framework",
+                "evalSuiteId": "saboteur-framework-saboteur-agent-eval",
+                "kind": "agent_eval"
+              },
+              "produces": [
+                ".omega/framework/saboteur-framework-saboteur-agent-eval.eval.json"
+              ],
+              "stdoutPath": ".omega/framework/saboteur-framework-saboteur-agent-eval.eval.json"
+            },
+            {
+              "args": [
+                "omega",
+                "workflow",
+                "eval",
+                ".omega/framework/saboteur/workflows/saboteur-workflow.json",
+                "--suite",
+                ".omega/framework/saboteur/workflow-evals/saboteur-framework-saboteur-workflow-workflow-eval.json",
+                "--json"
+              ],
+              "consumes": [
+                ".omega/framework/saboteur/workflows/saboteur-workflow.json",
+                ".omega/framework/saboteur/workflow-evals/saboteur-framework-saboteur-workflow-workflow-eval.json"
+              ],
+              "id": "saboteur-framework-saboteur-workflow-workflow-eval-workflow-eval",
+              "label": "Run workflow eval saboteur-framework-saboteur-workflow-workflow-eval",
+              "metadata": {
+                "bundleId": "saboteur-framework",
+                "evalSuiteId": "saboteur-framework-saboteur-workflow-workflow-eval",
+                "kind": "workflow_eval",
+                "workflowId": "saboteur-workflow"
+              },
+              "produces": [
+                ".omega/framework/saboteur-framework-saboteur-workflow-workflow-eval.workflow-eval.json"
+              ],
+              "stdoutPath": ".omega/framework/saboteur-framework-saboteur-workflow-workflow-eval.workflow-eval.json"
+            },
+            {
+              "args": [
+                "omega",
+                "optimize",
+                "--plan",
+                ".omega/framework/saboteur/optimizations/saboteur-framework-saboteur-agent-optimization.json",
+                "--json"
+              ],
+              "consumes": [
+                ".omega/framework/saboteur/optimizations/saboteur-framework-saboteur-agent-optimization.json"
+              ],
+              "id": "saboteur-framework-saboteur-agent-optimization-optimization",
+              "label": "Run agent optimization saboteur-framework-saboteur-agent-optimization",
+              "metadata": {
+                "bundleId": "saboteur-framework",
+                "kind": "agent_optimization",
+                "optimizationPlanId": "saboteur-framework-saboteur-agent-optimization"
+              },
+              "produces": [
+                ".omega/framework/saboteur-framework-saboteur-agent-optimization.optimization.json"
+              ],
+              "stdoutPath": ".omega/framework/saboteur-framework-saboteur-agent-optimization.optimization.json"
+            },
+            {
+              "args": [
+                "omega",
+                "workflow",
+                "optimize",
+                "--plan",
+                ".omega/framework/saboteur/optimizations/saboteur-framework-saboteur-workflow-workflow-optimization.json",
+                "--json"
+              ],
+              "consumes": [
+                ".omega/framework/saboteur/optimizations/saboteur-framework-saboteur-workflow-workflow-optimization.json"
+              ],
+              "id": "saboteur-framework-saboteur-workflow-workflow-optimization-optimization",
+              "label": "Run workflow optimization saboteur-framework-saboteur-workflow-workflow-optimization",
+              "metadata": {
+                "bundleId": "saboteur-framework",
+                "kind": "workflow_optimization",
+                "optimizationPlanId": "saboteur-framework-saboteur-workflow-workflow-optimization"
+              },
+              "produces": [
+                ".omega/framework/saboteur-framework-saboteur-workflow-workflow-optimization.workflow-optimization.json"
+              ],
+              "stdoutPath": ".omega/framework/saboteur-framework-saboteur-workflow-workflow-optimization.workflow-optimization.json"
+            },
+            {
+              "args": [
+                "omega",
+                "release",
+                "create",
+                "--spec",
+                ".omega/framework/saboteur/agents/saboteur.json",
+                "--store",
+                ".omega/releases.json",
+                "--policy",
+                "{\"id\":\"framework-agent-release\",\"requireContract\":true,\"requireContractPolicy\":true,\"requireFrameworkCheck\":true,\"requireEvalPass\":true,\"requireOptimizationEvidence\":true,\"requireManualApproval\":false,\"allowWarnings\":false}",
+                "--framework-check-result",
+                ".omega/framework/saboteur-framework.framework-check.json",
+                "--eval-result",
+                ".omega/framework/saboteur-framework-saboteur-agent-eval.eval.json",
+                "--optimization-result",
+                ".omega/framework/saboteur-framework-saboteur-agent-optimization.optimization.json",
+                "--json"
+              ],
+              "consumes": [
+                ".omega/framework/saboteur/agents/saboteur.json",
+                ".omega/framework/saboteur-framework.framework-check.json",
+                ".omega/framework/saboteur-framework-saboteur-agent-eval.eval.json",
+                ".omega/framework/saboteur-framework-saboteur-agent-optimization.optimization.json"
+              ],
+              "id": "saboteur-framework-saboteur-agent-optimization-release",
+              "label": "Create governed agent release saboteur",
+              "metadata": {
+                "agentId": "saboteur",
+                "bundleId": "saboteur-framework",
+                "kind": "agent_release",
+                "optimizationPlanId": "saboteur-framework-saboteur-agent-optimization"
+              },
+              "produces": [
+                ".omega/framework/saboteur-framework-saboteur-agent-optimization.release.json"
+              ],
+              "stdoutPath": ".omega/framework/saboteur-framework-saboteur-agent-optimization.release.json"
+            },
+            {
+              "args": [
+                "omega",
+                "release",
+                "create",
+                "--spec",
+                ".omega/framework/saboteur/agents/saboteur.json",
+                "--store",
+                ".omega/releases.json",
+                "--policy",
+                "{\"id\":\"framework-workflow-release\",\"requireContract\":true,\"requireContractPolicy\":true,\"requireFrameworkCheck\":true,\"requireWorkflowEvalPass\":true,\"requireWorkflowOptimizationEvidence\":true,\"requireWorkflowCommunicationProfileEvidence\":false,\"requireWorkflowCommunicationPolicyEvidence\":false,\"requireManualApproval\":false,\"allowWarnings\":false}",
+                "--framework-check-result",
+                ".omega/framework/saboteur-framework.framework-check.json",
+                "--workflow-eval-result",
+                ".omega/framework/saboteur-framework-saboteur-workflow-workflow-eval.workflow-eval.json",
+                "--workflow-optimization-result",
+                ".omega/framework/saboteur-framework-saboteur-workflow-workflow-optimization.workflow-optimization.json",
+                "--json"
+              ],
+              "consumes": [
+                ".omega/framework/saboteur/agents/saboteur.json",
+                ".omega/framework/saboteur-framework.framework-check.json",
+                ".omega/framework/saboteur-framework-saboteur-workflow-workflow-eval.workflow-eval.json",
+                ".omega/framework/saboteur-framework-saboteur-workflow-workflow-optimization.workflow-optimization.json"
+              ],
+              "id": "saboteur-framework-saboteur-workflow-workflow-optimization-release",
+              "label": "Create governed workflow release saboteur-workflow",
+              "metadata": {
+                "agentId": "saboteur",
+                "autoWorkflowCommunicationPolicy": false,
+                "bundleId": "saboteur-framework",
+                "kind": "workflow_release",
+                "optimizationPlanId": "saboteur-framework-saboteur-workflow-workflow-optimization",
+                "protocolEvolutionRequired": false,
+                "workflowId": "saboteur-workflow"
+              },
+              "produces": [
+                ".omega/framework/saboteur-framework-saboteur-workflow-workflow-optimization.release.json"
+              ],
+              "stdoutPath": ".omega/framework/saboteur-framework-saboteur-workflow-workflow-optimization.release.json"
+            }
+          ],
+          "id": "saboteur-framework-release-command-plan",
+          "stores": {
+            "releaseStore": ".omega/releases.json",
+            "workflowCommunicationPolicyStore": ".omega/workflow-communication-policies.json"
+          }
+        },
+        "source": "@omega/core/framework",
+        "workflowEvalSuites": 1,
+        "workflows": 1
+      }
+    },
+    "omegaSchemaArtifactKind": "framework_bundle",
+    "omegaSchemaVersion": "2026-05-25",
+    "signals": [
+      "terminal"
+    ],
+    "source": "omega.init"
+  },
+  "name": "Saboteur Framework Bundle",
+  "releaseArtifacts": [
+    {
+      "fingerprint": "fnv1a64:91dbe28123b93b26",
+      "id": "agent_spec_saboteur-json",
+      "kind": "agent_spec",
+      "metadata": {
+        "agentId": "saboteur",
+        "omega": {
+          "framework": {
+            "bundleId": "saboteur-framework",
+            "contentType": "application/json"
+          }
+        }
+      },
+      "uri": "omega://framework/saboteur-framework/agents/saboteur.json"
+    },
+    {
+      "fingerprint": "fnv1a64:c46eebce7abcf6c8",
+      "id": "workflow_saboteur-workflow-json",
+      "kind": "workflow",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "bundleId": "saboteur-framework",
+            "contentType": "application/json"
+          }
+        },
+        "workflowId": "saboteur-workflow"
+      },
+      "uri": "omega://framework/saboteur-framework/workflows/saboteur-workflow.json"
+    },
+    {
+      "fingerprint": "fnv1a64:b4242c79f93edc41",
+      "id": "eval_saboteur-framework-saboteur-agent-eval-json",
+      "kind": "eval",
+      "metadata": {
+        "evalSuiteId": "saboteur-framework-saboteur-agent-eval",
+        "evaluator": "agent",
+        "omega": {
+          "framework": {
+            "bundleId": "saboteur-framework",
+            "contentType": "application/json"
+          }
+        }
+      },
+      "uri": "omega://framework/saboteur-framework/evals/saboteur-framework-saboteur-agent-eval.json"
+    },
+    {
+      "fingerprint": "fnv1a64:4f3e60e275e34a53",
+      "id": "eval_saboteur-framework-saboteur-workflow-workflow-eval-json",
+      "kind": "eval",
+      "metadata": {
+        "evalSuiteId": "saboteur-framework-saboteur-workflow-workflow-eval",
+        "evaluator": "workflow",
+        "omega": {
+          "framework": {
+            "bundleId": "saboteur-framework",
+            "contentType": "application/json"
+          }
+        }
+      },
+      "uri": "omega://framework/saboteur-framework/workflow-evals/saboteur-framework-saboteur-workflow-workflow-eval.json"
+    },
+    {
+      "fingerprint": "fnv1a64:4fb96c8da99bfbd4",
+      "id": "custom_saboteur-framework-saboteur-agent-optimization-json",
+      "kind": "custom",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "bundleId": "saboteur-framework",
+            "contentType": "application/json"
+          }
+        },
+        "optimizationPlanId": "saboteur-framework-saboteur-agent-optimization",
+        "optimizer": "agent"
+      },
+      "uri": "omega://framework/saboteur-framework/optimizations/saboteur-framework-saboteur-agent-optimization.json"
+    },
+    {
+      "fingerprint": "fnv1a64:5e34b4a538b9899f",
+      "id": "custom_saboteur-framework-saboteur-workflow-workflow-optimization-json",
+      "kind": "custom",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "bundleId": "saboteur-framework",
+            "contentType": "application/json"
+          }
+        },
+        "optimizationPlanId": "saboteur-framework-saboteur-workflow-workflow-optimization",
+        "optimizer": "workflow"
+      },
+      "uri": "omega://framework/saboteur-framework/optimizations/saboteur-framework-saboteur-workflow-workflow-optimization.json"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "agents": [
+    "../agents/saboteur.json"
+  ],
+  "candidates": [
+    {
+      "agents": [
+        "../agents/saboteur.json"
+      ],
+      "description": "Baseline candidate generated from a code-first Omega workflow.",
+      "id": "saboteur-workflow-baseline",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "bundleId": "saboteur-framework",
+            "role": "baseline",
+            "workflowId": "saboteur-workflow"
+          }
+        }
+      },
+      "workflow": "../workflows/saboteur-workflow.json"
+    }
+  ],
+  "constraints": {
+    "maxFailedSuites": 0,
+    "minImprovement": 0,
+    "minScore": 1,
+    "requireAllPassed": true
+  },
+  "id": "saboteur-framework-saboteur-workflow-workflow-optimization",
+  "metadata": {
+    "omega": {
+      "framework": {
+        "bundleId": "saboteur-framework",
+        "optimizer": "workflow",
+        "workflowId": "saboteur-workflow"
+      }
+    }
+  },
+  "workflowEvalSuites": [
+    "../workflow-evals/saboteur-framework-saboteur-workflow-workflow-eval.json"
+  ]
+}

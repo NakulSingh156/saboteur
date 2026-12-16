@@ -1,0 +1,38 @@
+{
+  "candidates": [
+    {
+      "description": "Baseline candidate generated from a code-first Omega agent.",
+      "id": "saboteur-baseline",
+      "metadata": {
+        "omega": {
+          "framework": {
+            "agentId": "saboteur",
+            "bundleId": "saboteur-framework",
+            "role": "baseline"
+          }
+        }
+      },
+      "spec": "../agents/saboteur.json"
+    }
+  ],
+  "constraints": {
+    "maxFailedScenarios": 0,
+    "maxFailedSuites": 0,
+    "minImprovement": 0,
+    "minScore": 1,
+    "requireAllPassed": true
+  },
+  "evalSuites": [
+    "../evals/saboteur-framework-saboteur-agent-eval.json"
+  ],
+  "id": "saboteur-framework-saboteur-agent-optimization",
+  "metadata": {
+    "omega": {
+      "framework": {
+        "agentId": "saboteur",
+        "bundleId": "saboteur-framework",
+        "optimizer": "agent"
+      }
+    }
+  }
+}
