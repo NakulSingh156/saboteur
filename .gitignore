@@ -5,3 +5,12 @@
 node_modules/
 dist/
 .env
+
+# secrets and local state
+.env
+.env.*
+!.env.example
+state/
+workspace/
+*.sqlite
+*.db
