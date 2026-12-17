@@ -29,6 +29,123 @@ describe('Git unit tests', () => {
     
     symlinkSpy.mockRestore();
   });
+
+  it('addWorktree should ignore EEXIST error on symlink', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+    
+    const eexistError = new Error('EEXIST') as NodeJS.ErrnoException;
+    eexistError.code = 'EEXIST';
+    const symlinkSpy = vi.spyOn(fs, 'symlink').mockRejectedValue(eexistError);
+
+    await git.addWorktree('/wt', 'main');
+    
+    expect(symlinkSpy).toHaveBeenCalled();
+    symlinkSpy.mockRestore();
+  });
+
+  it('addWorktree should throw on other symlink errors', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+    
+    const otherError = new Error('EPERM') as NodeJS.ErrnoException;
+    otherError.code = 'EPERM';
+    const symlinkSpy = vi.spyOn(fs, 'symlink').mockRejectedValue(otherError);
+
+    await expect(git.addWorktree('/wt', 'main')).rejects.toThrow();
+    symlinkSpy.mockRestore();
+  });
+
+  it('removeWorktree should call git worktree remove', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    await git.removeWorktree('/wt');
+
+    expect(fakeExec).toHaveBeenCalledWith('git', ['worktree', 'remove', '--force', '/wt'], { cwd: '/repo' });
+  });
+
+  it('diff should call git diff with paths', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: 'diff content', stderr: '', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    const diff = await git.diff('/cwd', ['file1.ts', 'file2.ts']);
+
+    expect(diff).toBe('diff content');
+    expect(fakeExec).toHaveBeenCalledWith('git', ['diff', 'file1.ts', 'file2.ts'], { cwd: '/cwd' });
+  });
+
+  it('diff should throw on failure', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 1, stdout: '', stderr: 'error', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    await expect(git.diff('/cwd')).rejects.toThrow('git diff failed');
+  });
+
+  it('resetHard should call git checkout and git clean', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    await git.resetHard('/cwd');
+
+    expect(fakeExec).toHaveBeenCalledWith('git', ['checkout', '--', '.'], { cwd: '/cwd' });
+    expect(fakeExec).toHaveBeenCalledWith('git', ['clean', '-fd'], { cwd: '/cwd' });
+  });
+
+  it('applyPatch should return true on success', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    const result = await git.applyPatch('/cwd', 'patch content');
+
+    expect(result).toBe(true);
+    expect(fakeExec).toHaveBeenCalledWith('git', ['apply'], { cwd: '/cwd', input: 'patch content' });
+  });
+
+  it('applyPatch should return false on failure', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 1, stdout: '', stderr: 'patch failed', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    const result = await git.applyPatch('/cwd', 'patch content');
+
+    expect(result).toBe(false);
+  });
+
+  it('applyPatch should pass -R for reverse', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    await git.applyPatch('/cwd', 'patch content', true);
+
+    expect(fakeExec).toHaveBeenCalledWith('git', ['apply', '-R'], { cwd: '/cwd', input: 'patch content' });
+  });
+
+  it('fixCommits should return empty array on failure', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 1, stdout: '', stderr: 'error', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    const result = await git.fixCommits('src', 10);
+
+    expect(result).toEqual([]);
+  });
+
+  it('fixCommits should parse commits correctly', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: 'abc123\tfix: first fix\ndef456\tfix: second fix\n', stderr: '', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    const result = await git.fixCommits('src', 10);
+
+    expect(result).toHaveLength(2);
+    expect(result[0]).toEqual({ sha: 'abc123', subject: 'fix: first fix' });
+    expect(result[1]).toEqual({ sha: 'def456', subject: 'fix: second fix' });
+  });
+
+  it('showPatch should throw on failure', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 1, stdout: '', stderr: 'show failed', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    await expect(git.showPatch('abc123', 'src')).rejects.toThrow('git show failed');
+  });
 });
 
 describe('Git integration test', () => {

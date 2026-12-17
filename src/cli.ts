@@ -65,7 +65,7 @@ export async function listSrcFiles(root: string, srcDir: string): Promise<Map<st
   return result;
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   try {
     process.loadEnvFile?.();
   } catch {

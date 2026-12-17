@@ -1,8 +1,20 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { parseCommand, listSrcFiles } from '../src/cli.js';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { parseCommand, listSrcFiles, main } from '../src/cli.js';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import process from 'node:process';
+
+const originalArgv = process.argv;
+const originalConsoleLog = console.log;
+
+function resetArgv(argv: string[]) {
+  Object.defineProperty(process, 'argv', {
+    value: ['node', 'cli.ts', ...argv],
+    writable: true,
+    configurable: true,
+  });
+}
 
 describe('parseCommand', () => {
   it('parses night command', () => {
@@ -104,5 +116,41 @@ describe('listSrcFiles', () => {
       expect(key).not.toContain(tempDir);
       expect(key).toMatch(/^src\//);
     }
+  });
+});
+
+describe('main function', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    resetArgv([]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(process, 'argv', { value: originalArgv, writable: true, configurable: true });
+  });
+
+  it('runs night command', async () => {
+    resetArgv(['night']);
+    await main();
+    expect(console.log).toHaveBeenCalledWith('Running night...');
+  });
+
+  it('runs report command without runId', async () => {
+    resetArgv(['report']);
+    await main();
+    expect(console.log).toHaveBeenCalledWith('Generating report...');
+  });
+
+  it('runs report command with runId', async () => {
+    resetArgv(['report', 'run-123']);
+    await main();
+    expect(console.log).toHaveBeenCalledWith('Generating report for run-123...');
+  });
+
+  it('runs status command', async () => {
+    resetArgv(['status']);
+    await main();
+    expect(console.log).toHaveBeenCalledWith('Checking status...');
   });
 });
