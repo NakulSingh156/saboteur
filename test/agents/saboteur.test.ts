@@ -1,44 +1,275 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { plantMutant } from "../../src/agents/saboteur.js";
+import { plantMutant, saboteurPrompt } from "../../src/agents/saboteur.js";
 import { Git } from "../../src/git.js";
-import { TirionRunner } from "../../src/tirion.js";
+import { TirionRunner, TirionResult } from "../../src/tirion.js";
 import { Memory } from "../../src/memory.js";
+import { Config } from "../../src/config.js";
+import { Target } from "../../src/agents/scout.js";
 
 describe("saboteur", () => {
-  let mockTirion: any; // Using any for mock
-  let mockGit: any;
-  let mockMemory: Memory = { version: 1, files: {}, patterns: [] };
+  let mockTirion: TirionRunner;
+  let mockGit: Git;
+  let mockMemory: Memory;
+  let mockCfg: Config;
   const worktree = "/tmp/worktree";
-  const cfg = {
-    targetSrcGlob: "src/",
-    models: { saboteur: ["gemini-3.1-flash-lite"] },
-    tirionTimeoutS: 30,
+
+  const createTirionMock = (result: TirionResult): TirionRunner => {
+    return vi.fn().mockResolvedValue(result) as unknown as TirionRunner;
+  };
+
+  const createGitMock = (overrides: Partial<Git> = {}): Git => {
+    return {
+      diff: vi.fn().mockResolvedValue(""),
+      resetHard: vi.fn().mockResolvedValue(undefined),
+      applyPatch: vi.fn().mockResolvedValue(true),
+      showPatch: vi.fn().mockResolvedValue(""),
+      headSha: vi.fn().mockResolvedValue(""),
+      addWorktree: vi.fn().mockResolvedValue(undefined),
+      removeWorktree: vi.fn().mockResolvedValue(undefined),
+      fixCommits: vi.fn().mockResolvedValue([]),
+      ...overrides,
+    } as unknown as Git;
   };
 
   beforeEach(() => {
-    mockGit = {
-      diff: vi.fn(),
-      resetHard: vi.fn(),
-      applyPatch: vi.fn(),
-      showPatch: vi.fn(),
-    } as unknown as Git;
-    mockTirion = vi.fn();
+    mockGit = createGitMock();
+    mockTirion = createTirionMock({ ok: true, text: "", costUsd: 0, exitCode: 0, attempts: [] });
+
+    mockMemory = { version: 1, files: {}, patterns: [] };
+
+    mockCfg = {
+      targetRepo: "/repo",
+      targetSrcGlob: "src",
+      targetTestCmd: ["npx", "vitest", "run"],
+      targetBaseBranch: "main",
+      sonarUrl: "https://sonarcloud.io",
+      sonarProject: "test",
+      sonarToken: undefined,
+      models: { saboteur: ["gemini-3.1-flash-lite"], hunter: [] },
+      maxRunUsd: 2,
+      maxCycles: 50,
+      maxHours: 8,
+      hunterAttempts: 2,
+      tirionBin: "tirion",
+      tirionTimeoutS: 600,
+      publish: false,
+      runsDir: "/tmp/runs",
+      stateDir: "/tmp/state",
+    };
   });
 
-  it("should fail if Tirion returns failure", async () => {
-    mockTirion.mockResolvedValue({ ok: false, exitCode: 1, text: "error" });
-    await expect(plantMutant("src/agents/scout.ts", worktree, cfg, mockTirion, mockGit, mockMemory)).rejects.toThrow();
+  const syntheticTarget: Target = {
+    file: "src/agents/scout.ts",
+    kind: "synthetic",
+    reason: "test",
+    score: 10,
+  };
+
+  const resurrectionTarget: Target = {
+    file: "src/agents/scout.ts",
+    kind: "resurrection",
+    reason: "resurrection: fix off-by-one",
+    score: 10,
+    commit: { sha: "abc123", subject: "fix off-by-one" },
+  };
+
+  const okTirionResult: TirionResult = {
+    ok: true,
+    text: "Changed something. BUG: off-by-one in loop condition",
+    costUsd: 0.001,
+    exitCode: 0,
+    attempts: [],
+  };
+
+  const singleFileDiff = `diff --git a/src/agents/scout.ts b/src/agents/scout.ts
+index abc..def 100644
+--- a/src/agents/scout.ts
++++ b/src/agents/scout.ts
+@@ -1,4 +1,4 @@
+-const x = 0;
++const x = 1;
+`;
+  const multiFileDiff = `diff --git a/src/agents/scout.ts b/src/agents/scout.ts
+index abc..def 100644
+--- a/src/agents/scout.ts
++++ b/src/agents/scout.ts
+@@ -1,4 +1,4 @@
+-const x = 0;
++const x = 1;
+diff --git a/src/other.ts b/src/other.ts
+index abc..def 100644
+--- a/src/other.ts
++++ b/src/other.ts
+@@ -1,4 +1,4 @@
+-const y = 0;
++const y = 1;
+`;
+
+  it("synthetic ok", async () => {
+    mockTirion = createTirionMock(okTirionResult);
+    mockGit = createGitMock({ diff: vi.fn().mockResolvedValue(singleFileDiff) });
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      syntheticTarget,
+      mockMemory
+    );
+
+    expect("id" in result).toBe(true);
+    if ("id" in result) {
+      expect(result.kind).toBe("synthetic");
+      expect(result.file).toBe("src/agents/scout.ts");
+      expect(result.description).toBe("off-by-one in loop condition");
+      expect(result.diff).toBe(singleFileDiff);
+      expect(result.costUsd).toBe(0.001);
+    }
   });
 
-  it("should fail if missing BUG line", async () => {
-    mockTirion.mockResolvedValue({ ok: true, exitCode: 0, text: "No bug line here" });
-    mockGit.diff.mockResolvedValue("diff content");
-    await expect(plantMutant("src/agents/scout.ts", worktree, cfg, mockTirion, mockGit, mockMemory)).rejects.toThrow();
+  it("tirion failure -> rejected", async () => {
+    mockTirion = createTirionMock({
+      ok: false,
+      text: "",
+      costUsd: 0.002,
+      exitCode: 1,
+      error: "model error",
+      attempts: [],
+    });
+    mockGit = createGitMock();
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      syntheticTarget,
+      mockMemory
+    );
+
+    expect("rejected" in result).toBe(true);
+    if ("rejected" in result) {
+      expect(result.rejected).toContain("tirion failed");
+      expect(result.costUsd).toBe(0.002);
+    }
+    expect(mockGit.resetHard).toHaveBeenCalledWith(worktree);
   });
 
-  it("should fail if diff touches multiple files", async () => {
-    mockTirion.mockResolvedValue({ ok: true, exitCode: 0, text: "Fixed. BUG: This is a bug." });
-    mockGit.diff.mockResolvedValue("diff content involving two files");
-    await expect(plantMutant("src/agents/scout.ts", worktree, cfg, mockTirion, mockGit, mockMemory)).rejects.toThrow();
+  it("missing BUG line -> rejected", async () => {
+    mockTirion = createTirionMock({
+      ok: true,
+      text: "No bug line here",
+      costUsd: 0.001,
+      exitCode: 0,
+      attempts: [],
+    });
+    mockGit = createGitMock({ diff: vi.fn().mockResolvedValue(singleFileDiff) });
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      syntheticTarget,
+      mockMemory
+    );
+
+    expect("rejected" in result).toBe(true);
+    if ("rejected" in result) {
+      expect(result.rejected).toBe("missing BUG: line");
+      expect(result.costUsd).toBe(0.001);
+    }
+    expect(mockGit.resetHard).toHaveBeenCalledWith(worktree);
+  });
+
+  it("multi-file diff -> rejected", async () => {
+    mockTirion = createTirionMock(okTirionResult);
+    mockGit = createGitMock({ diff: vi.fn().mockResolvedValue(multiFileDiff) });
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      syntheticTarget,
+      mockMemory
+    );
+
+    expect("rejected" in result).toBe(true);
+    if ("rejected" in result) {
+      expect(result.rejected).toContain("Must touch exactly one file");
+      expect(result.costUsd).toBe(0.001);
+    }
+    expect(mockGit.resetHard).toHaveBeenCalledWith(worktree);
+  });
+
+  it("resurrection ok", async () => {
+    mockGit = createGitMock({
+      showPatch: vi.fn().mockResolvedValue(singleFileDiff),
+      applyPatch: vi.fn().mockResolvedValue(true),
+      diff: vi.fn().mockResolvedValue(singleFileDiff),
+    });
+    mockTirion = createTirionMock({ ok: true, text: "", costUsd: 0, exitCode: 0, attempts: [] });
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      resurrectionTarget,
+      mockMemory
+    );
+
+    expect("id" in result).toBe(true);
+    if ("id" in result) {
+      expect(result.kind).toBe("resurrection");
+      expect(result.file).toBe("src/agents/scout.ts");
+      expect(result.description).toBe("resurrected: fix off-by-one");
+      expect(result.diff).toBe(singleFileDiff);
+      expect(result.commit).toBe("abc123");
+      expect(result.costUsd).toBeNull();
+    }
+  });
+
+  it("resurrection apply fails -> rejected", async () => {
+    mockGit = createGitMock({
+      showPatch: vi.fn().mockResolvedValue(singleFileDiff),
+      applyPatch: vi.fn().mockResolvedValue(false),
+    });
+    mockTirion = createTirionMock({ ok: true, text: "", costUsd: 0, exitCode: 0, attempts: [] });
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      resurrectionTarget,
+      mockMemory
+    );
+
+    expect("rejected" in result).toBe(true);
+    if ("rejected" in result) {
+      expect(result.rejected).toBe("resurrection patch apply failed");
+      expect(result.costUsd).toBeNull();
+    }
+    expect(mockGit.resetHard).toHaveBeenCalledWith(worktree);
+  });
+
+  it("prompt contains avoid/survived lists", async () => {
+    mockMemory.patterns = [
+      { description: "killed bug 1", file: "a.ts", outcome: "killed", at: "2024-01-01" },
+      { description: "killed bug 2", file: "b.ts", outcome: "killed", at: "2024-01-02" },
+      { description: "proved bug 1", file: "c.ts", outcome: "proved", at: "2024-01-03" },
+      { description: "proved bug 2", file: "d.ts", outcome: "proved", at: "2024-01-04" },
+    ];
+
+    mockTirion = createTirionMock(okTirionResult);
+    mockGit = createGitMock({ diff: vi.fn().mockResolvedValue(singleFileDiff) });
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      syntheticTarget,
+      mockMemory
+    );
+
+    expect("id" in result).toBe(true);
+    // Check the prompt was called with avoid and survivedBefore
+    expect(mockTirion).toHaveBeenCalled();
+    const tirionCall = (mockTirion as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(tirionCall.prompt).toContain("Avoid these patterns");
+    expect(tirionCall.prompt).toContain("killed bug 1");
+    expect(tirionCall.prompt).toContain("killed bug 2");
+    expect(tirionCall.prompt).toContain("Explore similar blind spots");
+    expect(tirionCall.prompt).toContain("proved bug 1");
+    expect(tirionCall.prompt).toContain("proved bug 2");
+  });
+
+  it("saboteurPrompt includes target file", () => {
+    const prompt = saboteurPrompt(syntheticTarget, [], []);
+    expect(prompt).toContain("src/agents/scout.ts");
+    expect(prompt).toContain("BUG:");
   });
 });
