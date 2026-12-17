@@ -1,0 +1,47 @@
+import { describe, it, expect, vi } from 'vitest';
+import { scout } from '../../src/agents/scout.js';
+import { Git } from '../../src/git.js';
+import { Sonar } from '../../src/sonar.js';
+import { Config } from '../../src/config.js';
+import { Memory } from '../../src/memory.js';
+
+describe('scout', () => {
+  it('should choose a synthetic target using weighted random', async () => {
+    const git = {} as Git;
+    const sonar = { issuesByFile: vi.fn().mockResolvedValue({}) } as unknown as Sonar;
+    const cfg = { targetSrcGlob: 'src', sonarProject: 'test' } as Config;
+    const memory = { files: {} } as Memory;
+    const listSrcFiles = vi.fn().mockResolvedValue([
+      { file: 'src/a.ts', lines: 10 },
+      { file: 'src/b.ts', lines: 20 },
+    ]);
+    const rng = vi.fn().mockReturnValue(0.9); // Should pick the second file
+    const cycle = 1;
+    const usedCommits = new Set<string>();
+
+    const target = await scout({ git, sonar, cfg, memory, listSrcFiles, rng, cycle, usedCommits });
+    expect(target.kind).toBe('synthetic');
+    expect(target.file).toBe('src/b.ts');
+  });
+
+  it('should resurrect on cycle 3', async () => {
+    const git = {
+      fixCommits: vi.fn().mockResolvedValue([{ sha: 'abc', subject: 'fix: something' }]),
+      showPatch: vi.fn().mockResolvedValue('--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new')
+    } as unknown as Git;
+    const sonar = { issuesByFile: vi.fn().mockResolvedValue({}) } as unknown as Sonar;
+    const cfg = { targetSrcGlob: 'src', sonarProject: 'test' } as Config;
+    const memory = { files: {} } as Memory;
+    const listSrcFiles = vi.fn().mockResolvedValue([
+      { file: 'src/a.ts', lines: 10 },
+    ]);
+    const rng = vi.fn();
+    const cycle = 3;
+    const usedCommits = new Set<string>();
+
+    const target = await scout({ git, sonar, cfg, memory, listSrcFiles, rng, cycle, usedCommits });
+    expect(target.kind).toBe('resurrection');
+    expect(target.file).toBe('src/a.ts');
+    expect(usedCommits.has('abc')).toBe(true);
+  });
+});
