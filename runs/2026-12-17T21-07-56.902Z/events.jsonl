@@ -1,0 +1,6 @@
+{"ts":"2026-12-17T21:07:56.902Z","runId":"2026-12-17T21-07-56.902Z","cycle":0,"type":"run_started","data":{"runId":"2026-12-17T21-07-56.902Z"}}
+{"ts":"2026-12-17T21:07:57.065Z","runId":"2026-12-17T21-07-56.902Z","cycle":1,"type":"cycle_started","data":{"cycle":1}}
+{"ts":"2026-12-17T21:07:57.968Z","runId":"2026-12-17T21-07-56.902Z","cycle":1,"type":"target_chosen","data":{"file":"src/url.ts","kind":"synthetic","reason":"lines:149,issues:0,survival:0.00,new:1"}}
+{"ts":"2026-12-17T21:15:37.749Z","runId":"2026-12-17T21-07-56.902Z","cycle":1,"type":"mutant_rejected","data":{"reason":"tirion failed: exit 1","costUsd":0,"spentUsd":0}}
+{"ts":"2026-12-17T21:15:37.974Z","runId":"2026-12-17T21-07-56.902Z","cycle":1,"type":"cycle_started","data":{"cycle":1}}
+{"ts":"2026-12-17T21:15:38.521Z","runId":"2026-12-17T21-07-56.902Z","cycle":1,"type":"target_chosen","data":{"file":"src/index.ts","kind":"synthetic","reason":"lines:6,issues:0,survival:0.00,new:1"}}

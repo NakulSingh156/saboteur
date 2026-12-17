@@ -9,3 +9,7 @@
 {"ts":"2026-12-17T20:57:17.162Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"mutant_rejected","data":{"reason":"tirion failed: exit 1","costUsd":0,"spentUsd":0}}
 {"ts":"2026-12-17T20:57:17.439Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"cycle_started","data":{"cycle":1}}
 {"ts":"2026-12-17T20:57:18.221Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"target_chosen","data":{"file":"src/query.ts","kind":"synthetic","reason":"lines:139,issues:0,survival:0.00,new:0"}}
+{"ts":"2026-12-17T21:07:20.724Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"mutant_planted","data":{"mutantId":"4f9c736bf6","file":"src/query.ts","description":"`encodeQueryItem` now encodes numeric `0` and boolean `false` as a bare key instead of `key=0` or `key=false`.","costUsd":0,"spentUsd":0}}
+{"ts":"2026-12-17T21:07:23.150Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"mutant_killed","data":{"mutantId":"4f9c736bf6","durationMs":2411,"spentUsd":0}}
+{"ts":"2026-12-17T21:07:23.307Z","runId":"2026-12-17T20-45-50.729Z","cycle":2,"type":"budget_stop","data":{"reason":"stop_signal","spentUsd":0}}
+{"ts":"2026-12-17T21:07:23.318Z","runId":"2026-12-17T20-45-50.729Z","cycle":2,"type":"run_finished","data":{"spentUsd":0}}
