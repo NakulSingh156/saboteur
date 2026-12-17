@@ -5,7 +5,7 @@
 | File | Bug Sentence | Test Path | PR Link |
 |---|---|---|---|
 
-Test-suite strength: 0.0%
-Killed: 0, Survived: 0, Parked: 0
+Test-suite strength: 100.0%
+Killed: 3, Survived: 0, Parked: 0
 
-Duration: 0.0s
+Duration: 421.4s

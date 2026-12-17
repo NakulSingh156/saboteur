@@ -1,0 +1,15 @@
+{"ts":"2026-12-17T20:38:05.472Z","runId":"2026-12-17T20-38-05.472Z","cycle":0,"type":"run_started","data":{"runId":"2026-12-17T20-38-05.472Z"}}
+{"ts":"2026-12-17T20:38:05.585Z","runId":"2026-12-17T20-38-05.472Z","cycle":1,"type":"cycle_started","data":{"cycle":1}}
+{"ts":"2026-12-17T20:38:06.039Z","runId":"2026-12-17T20-38-05.472Z","cycle":1,"type":"target_chosen","data":{"file":"src/punycode.ts","kind":"synthetic","reason":"lines:101,issues:0,survival:0.00,new:1"}}
+{"ts":"2026-12-17T20:42:39.082Z","runId":"2026-12-17T20-38-05.472Z","cycle":1,"type":"mutant_planted","data":{"mutantId":"83473b66f5","file":"src/punycode.ts","description":"Changed the loop termination condition from `n < s` to `n <= s`, causing an off-by-one error that breaks Punycode encoding when the remaining value equals the threshold (e.g., encoding certain Unicode code points near the bias boundary).","costUsd":0,"spentUsd":0}}
+{"ts":"2026-12-17T20:42:41.819Z","runId":"2026-12-17T20-38-05.472Z","cycle":1,"type":"mutant_killed","data":{"mutantId":"83473b66f5","durationMs":2700,"spentUsd":0}}
+{"ts":"2026-12-17T20:42:42.017Z","runId":"2026-12-17T20-38-05.472Z","cycle":2,"type":"cycle_started","data":{"cycle":2}}
+{"ts":"2026-12-17T20:42:42.917Z","runId":"2026-12-17T20-38-05.472Z","cycle":2,"type":"target_chosen","data":{"file":"src/query.ts","kind":"synthetic","reason":"lines:139,issues:0,survival:0.00,new:1"}}
+{"ts":"2026-12-17T20:45:01.659Z","runId":"2026-12-17T20-38-05.472Z","cycle":2,"type":"mutant_planted","data":{"mutantId":"878807c0e1","file":"src/query.ts","description":"Changed strict inequality `!== undefined` to loose inequality `!= undefined`, which incorrectly filters out `null` values since `null == undefined` evaluates to true in JavaScript.","costUsd":0,"spentUsd":0}}
+{"ts":"2026-12-17T20:45:03.933Z","runId":"2026-12-17T20-38-05.472Z","cycle":2,"type":"mutant_killed","data":{"mutantId":"878807c0e1","durationMs":2250,"spentUsd":0}}
+{"ts":"2026-12-17T20:45:04.148Z","runId":"2026-12-17T20-38-05.472Z","cycle":3,"type":"cycle_started","data":{"cycle":3}}
+{"ts":"2026-12-17T20:45:04.886Z","runId":"2026-12-17T20-38-05.472Z","cycle":3,"type":"target_chosen","data":{"file":"src/utils.ts","kind":"resurrection","reason":"resurrection: fix(withoutBase): collapse leading slashes (#335)"}}
+{"ts":"2026-12-17T20:45:05.010Z","runId":"2026-12-17T20-38-05.472Z","cycle":3,"type":"mutant_planted","data":{"mutantId":"1a760926d7","file":"src/utils.ts","description":"resurrected: fix(withoutBase): collapse leading slashes (#335)","costUsd":null,"spentUsd":0}}
+{"ts":"2026-12-17T20:45:06.665Z","runId":"2026-12-17T20-38-05.472Z","cycle":3,"type":"mutant_killed","data":{"mutantId":"1a760926d7","durationMs":1648,"spentUsd":0}}
+{"ts":"2026-12-17T20:45:06.899Z","runId":"2026-12-17T20-38-05.472Z","cycle":4,"type":"budget_stop","data":{"reason":"max_cycles","spentUsd":0}}
+{"ts":"2026-12-17T20:45:06.919Z","runId":"2026-12-17T20-38-05.472Z","cycle":4,"type":"run_finished","data":{"spentUsd":0}}
