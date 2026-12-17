@@ -133,14 +133,34 @@ describe('main function', () => {
   });
 
   it('runs status command with empty state dir', async () => {
-    resetArgv(['status']);
-    await main();
-    expect(console.log).toHaveBeenCalledWith('no run yet');
+    const tempDir = await mkdtemp(join(tmpdir(), 'cli-test-status-'));
+    const originalEnv = { ...process.env };
+    process.env.STATE_DIR = join(tempDir, 'state');
+    process.env.RUNS_DIR = join(tempDir, 'runs');
+    process.env.TARGET_REPO = tempDir;
+    try {
+      resetArgv(['status']);
+      await main();
+      expect(console.log).toHaveBeenCalledWith('no run yet');
+    } finally {
+      process.env = originalEnv;
+      await rm(tempDir, { recursive: true, force: true });
+    }
   });
 
   it('runs report command without runId exits with error', async () => {
-    resetArgv(['report']);
-    await expect(main()).rejects.toThrow('process.exit');
-    expect(console.error).toHaveBeenCalledWith('No runId provided and no checkpoint found');
+    const tempDir = await mkdtemp(join(tmpdir(), 'cli-test-report-'));
+    const originalEnv = { ...process.env };
+    process.env.STATE_DIR = join(tempDir, 'state');
+    process.env.RUNS_DIR = join(tempDir, 'runs');
+    process.env.TARGET_REPO = tempDir;
+    try {
+      resetArgv(['report']);
+      await expect(main()).rejects.toThrow('process.exit');
+      expect(console.error).toHaveBeenCalledWith('No runId provided and no checkpoint found');
+    } finally {
+      process.env = originalEnv;
+      await rm(tempDir, { recursive: true, force: true });
+    }
   });
 });
