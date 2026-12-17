@@ -1,9 +1,19 @@
 import { describe, it, expect, vi } from "vitest";
-import { parseResultJson, isRetryable, tirionArgs, createOmegaTirionRunner, type TirionRequest } from "../src/tirion.js";
+import { parseResultJson, isRetryable, tirionArgs, createOmegaTirionRunner, parseModelSpec, type TirionRequest } from "../src/tirion.js";
 import { SubagentSupervisor, InMemorySubagentSessionStore, LocalSandbox } from "@future-agi/omega-core";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+
+describe("parseModelSpec", () => {
+  it("parses provider:model from first colon", () => {
+    expect(parseModelSpec("ollama:qwen2.5:7b")).toEqual({ provider: "ollama", model: "qwen2.5:7b" });
+    expect(parseModelSpec("nvidia:nvidia/nemotron-3-ultra-550b-a55b")).toEqual({ provider: "nvidia", model: "nvidia/nemotron-3-ultra-550b-a55b" });
+  });
+  it("defaults to google when no colon", () => {
+    expect(parseModelSpec("gemini-3.1-flash-lite")).toEqual({ provider: "google", model: "gemini-3.1-flash-lite" });
+  });
+});
 
 describe("parseResultJson", () => {
   it("parses success", () => {
@@ -33,12 +43,34 @@ describe("isRetryable", () => {
     expect(isRetryable(1, "quota")).toBe(true);
     expect(isRetryable(1, "syntax error")).toBe(false);
   });
+  it("returns true for timeout-style failures", () => {
+    expect(isRetryable(1, "timed out")).toBe(true);
+    expect(isRetryable(1, "time limit")).toBe(true);
+    expect(isRetryable(1, "stream reconnect")).toBe(true);
+    expect(isRetryable(1, "connection")).toBe(true);
+    expect(isRetryable(1, "410")).toBe(true);
+    expect(isRetryable(1, "404 not found")).toBe(true);
+    expect(isRetryable(1, "max_wait")).toBe(true);
+    expect(isRetryable(-1, "")).toBe(true);
+  });
 });
 
 describe("tirionArgs", () => {
-  it("generates args", () => {
+  it("generates args with provider and model flags", () => {
     const req: TirionRequest = { prompt: "hi", cwd: "/tmp", mode: "ask", models: ["m"], timeoutS: 10, label: "test" };
-    expect(tirionArgs(req, "m")).toContain("/tmp");
+    const args = tirionArgs(req, "nvidia:nvidia/nemotron-3-ultra-550b-a55b");
+    expect(args).toContain("--build-provider-profile");
+    expect(args).toContain("nvidia");
+    expect(args).toContain("--build-base-model");
+    expect(args).toContain("nvidia/nemotron-3-ultra-550b-a55b");
+  });
+  it("defaults to google when no colon", () => {
+    const req: TirionRequest = { prompt: "hi", cwd: "/tmp", mode: "ask", models: ["m"], timeoutS: 10, label: "test" };
+    const args = tirionArgs(req, "gemini-3.1-flash-lite");
+    expect(args).toContain("--build-provider-profile");
+    expect(args).toContain("google");
+    expect(args).toContain("--build-base-model");
+    expect(args).toContain("gemini-3.1-flash-lite");
   });
 });
 

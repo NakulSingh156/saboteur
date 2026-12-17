@@ -30,6 +30,19 @@ export interface TirionResult {
 
 export type TirionRunner = (req: TirionRequest) => Promise<TirionResult>;
 
+export interface ModelSpec {
+  provider: string;
+  model: string;
+}
+
+export function parseModelSpec(spec: string): ModelSpec {
+  const idx = spec.indexOf(':');
+  if (idx === -1) {
+    return { provider: 'google', model: spec };
+  }
+  return { provider: spec.slice(0, idx), model: spec.slice(idx + 1) };
+}
+
 export function parseResultJson(stdout: string): {
   ok: boolean;
   text: string;
@@ -64,6 +77,7 @@ export function parseResultJson(stdout: string): {
 
 export function isRetryable(exitCode: number, error?: string): boolean {
   if (exitCode === 75 || exitCode === 143) return true;
+  if (exitCode === -1 && !error) return true;
   if (!error) return false;
   const lowerError = error.toLowerCase();
   return (
@@ -72,16 +86,26 @@ export function isRetryable(exitCode: number, error?: string): boolean {
     lowerError.includes("unavailable") ||
     lowerError.includes("429") ||
     lowerError.includes("resource_exhausted") ||
-    lowerError.includes("quota")
+    lowerError.includes("quota") ||
+    lowerError.includes("timed out") ||
+    lowerError.includes("time limit") ||
+    lowerError.includes("stream reconnect") ||
+    lowerError.includes("connection") ||
+    lowerError.includes("410") ||
+    lowerError.includes("404 not found") ||
+    lowerError.includes("max_wait")
   );
 }
 
-export function tirionArgs(req: TirionRequest, model: string): string[] {
+export function tirionArgs(req: TirionRequest, spec: string): string[] {
+  const { provider, model } = parseModelSpec(spec);
   return [
     "--prompt",
     req.prompt,
     "--mode",
     req.mode,
+    "--build-provider-profile",
+    provider,
     "--build-base-model",
     model,
     "--in-process",
