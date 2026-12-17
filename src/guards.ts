@@ -59,7 +59,37 @@ export function checkHunterTest(code: string, srcDir: string): { ok: boolean; re
   if (!code.includes('expect(')) return { ok: false, reason: 'Missing expect' };
   if (code.includes('.skip') || code.includes('.only') || code.includes('.todo')) return { ok: false, reason: 'Test modifier used' };
   if (code.includes('process.exit')) return { ok: false, reason: 'process.exit used' };
-  if (code.includes('fetch(') || code.includes('http://') || code.includes('https://') || code.includes('node:http')) return { ok: false, reason: 'Network or http used' };
+  // Block actual network calls and network module imports, but allow URL string literals
+  const networkCallPatterns = [
+    /\bfetch\s*\(/,           // fetch(
+    /\bXMLHttpRequest\b/,      // XMLHttpRequest
+    /\bWebSocket\b/,           // WebSocket
+  ];
+  const networkImportPatterns = [
+    /from\s+["']node:http["']/,    // import from "node:http"
+    /from\s+["']node:https["']/,   // import from "node:https"
+    /from\s+["']http["']/,         // import from "http"
+    /from\s+["']https["']/,        // import from "https"
+    /from\s+["']node:net["']/,     // import from "node:net"
+    /from\s+["']axios["']/,        // import from "axios"
+    /from\s+["']undici["']/,       // import from "undici"
+    /from\s+["']node-fetch["']/,   // import from "node-fetch"
+    /require\(["']node:http["']\)/,     // require("node:http")
+    /require\(["']node:https["']\)/,   // require("node:https")
+    /require\(["']http["']\)/,         // require("http")
+    /require\(["']https["']\)/,        // require("https")
+    /require\(["']node:net["']\)/,     // require("node:net")
+    /require\(["']axios["']\)/,        // require("axios")
+    /require\(["']undici["']\)/,       // require("undici")
+    /require\(["']node-fetch["']\)/,   // require("node-fetch")
+  ];
+  
+  for (const pattern of networkCallPatterns) {
+    if (pattern.test(code)) return { ok: false, reason: 'Network call used' };
+  }
+  for (const pattern of networkImportPatterns) {
+    if (pattern.test(code)) return { ok: false, reason: 'Network module imported' };
+  }
   
   // Relative imports must go through srcDir
   const importRegex = /from\s+['"](\.\.?\/[^'"]+)['"]/g;
