@@ -1,0 +1,11 @@
+{"ts":"2026-12-17T20:45:50.729Z","runId":"2026-12-17T20-45-50.729Z","cycle":0,"type":"run_started","data":{"runId":"2026-12-17T20-45-50.729Z"}}
+{"ts":"2026-12-17T20:45:50.855Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"cycle_started","data":{"cycle":1}}
+{"ts":"2026-12-17T20:45:51.342Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"target_chosen","data":{"file":"src/parse.ts","kind":"synthetic","reason":"lines:230,issues:1,survival:0.00,new:1"}}
+{"ts":"2026-12-17T20:47:18.447Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"mutant_planted","data":{"mutantId":"bf56bcf42c","file":"src/parse.ts","description":"The `parseAuth` function forgets to decode the password component, leaving percent-encoded characters (like `%40` for `@`) in the returned password string while the username is correctly decoded.","costUsd":0,"spentUsd":0}}
+{"ts":"2026-12-17T20:47:20.189Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"mutant_survived","data":{"mutantId":"bf56bcf42c","durationMs":1738}}
+{"ts":"2026-12-17T20:50:52.231Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"run_resumed","data":{"runId":"2026-12-17T20-45-50.729Z"}}
+{"ts":"2026-12-17T20:50:52.411Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"cycle_started","data":{"cycle":1}}
+{"ts":"2026-12-17T20:50:53.543Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"target_chosen","data":{"file":"src/parse.ts","kind":"synthetic","reason":"lines:230,issues:1,survival:0.00,new:1"}}
+{"ts":"2026-12-17T20:57:17.162Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"mutant_rejected","data":{"reason":"tirion failed: exit 1","costUsd":0,"spentUsd":0}}
+{"ts":"2026-12-17T20:57:17.439Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"cycle_started","data":{"cycle":1}}
+{"ts":"2026-12-17T20:57:18.221Z","runId":"2026-12-17T20-45-50.729Z","cycle":1,"type":"target_chosen","data":{"file":"src/query.ts","kind":"synthetic","reason":"lines:139,issues:0,survival:0.00,new:0"}}
