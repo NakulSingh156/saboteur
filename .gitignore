@@ -14,3 +14,4 @@ state/
 workspace/
 *.sqlite
 *.db
+coverage/
