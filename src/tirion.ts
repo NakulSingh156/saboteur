@@ -14,6 +14,7 @@ export interface TirionAttempt {
   model: string;
   exitCode: number;
   error?: string;
+  costUsd?: number | null;
 }
 
 export interface TirionResult {
@@ -139,15 +140,21 @@ export function createOmegaTirionRunner(opts: {
         model,
         exitCode: parsed.exitCode,
         error: parsed.error,
+        costUsd: parsed.costUsd,
       };
       attempts.push(attempt);
 
       if (parsed.ok) {
+        const totalCost = attempts.reduce((sum, a) => {
+          if (a.costUsd !== null && a.costUsd !== undefined) return sum! + a.costUsd;
+          return sum;
+        }, 0 as number | null);
+        
         return {
           ok: true,
           model,
           text: parsed.text,
-          costUsd: parsed.costUsd,
+          costUsd: totalCost,
           exitCode: parsed.exitCode,
           sessionId: parsed.sessionId,
           attempts,
@@ -155,10 +162,14 @@ export function createOmegaTirionRunner(opts: {
       }
 
       if (!isRetryable(parsed.exitCode, parsed.error)) {
+        const totalCost = attempts.reduce((sum, a) => {
+          if (a.costUsd !== null && a.costUsd !== undefined) return sum! + a.costUsd;
+          return sum;
+        }, 0 as number | null);
         return {
           ok: false,
           text: parsed.text,
-          costUsd: parsed.costUsd,
+          costUsd: totalCost,
           exitCode: parsed.exitCode,
           sessionId: parsed.sessionId,
           error: parsed.error,

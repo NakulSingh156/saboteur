@@ -1,9 +1,23 @@
-export interface SonarHotspot {
-  file: string;
+export interface SonarIssue {
+  component: string;
   line?: number;
   rule: string;
   message: string;
   severity: string;
+}
+
+export interface SonarHotspot {
+  component: string;
+  line?: number;
+  ruleKey: string;
+  message: string;
+  vulnerabilityProbability: string;
+}
+
+export interface QualityGateCondition {
+  metricKey: string;
+  status: string;
+  actualValue?: string;
 }
 
 export class Sonar {
@@ -32,7 +46,7 @@ export class Sonar {
         { headers: this.headers }
       );
       if (!res.ok) return {};
-      const data = (await res.json()) as { issues?: any[] };
+      const data = (await res.json()) as { issues?: SonarIssue[] };
       const issues = data.issues || [];
       const result: Record<string, SonarHotspot[]> = {};
       for (const issue of issues) {
@@ -41,11 +55,11 @@ export class Sonar {
           : issue.component;
         if (!result[file]) result[file] = [];
         result[file].push({
-          file,
+          component: issue.component,
           line: issue.line,
-          rule: issue.rule,
+          ruleKey: issue.rule,
           message: issue.message,
-          severity: issue.severity,
+          vulnerabilityProbability: issue.severity,
         });
       }
       return result;
@@ -61,7 +75,7 @@ export class Sonar {
         { headers: this.headers }
       );
       if (!res.ok) return {};
-      const data = (await res.json()) as { hotspots?: any[] };
+      const data = (await res.json()) as { hotspots?: SonarHotspot[] };
       const hotspots = data.hotspots || [];
       const result: Record<string, SonarHotspot[]> = {};
       for (const hs of hotspots) {
@@ -69,13 +83,7 @@ export class Sonar {
           ? hs.component.substring(project.length + 1)
           : hs.component;
         if (!result[file]) result[file] = [];
-        result[file].push({
-          file,
-          line: hs.line,
-          rule: hs.rule,
-          message: hs.message,
-          severity: hs.severity,
-        });
+        result[file].push(hs);
       }
       return result;
     } catch {
@@ -92,11 +100,11 @@ export class Sonar {
       if (pullRequest) url += `&pullRequest=${pullRequest}`;
       const res = await this.fetchFn(url, { headers: this.headers });
       if (!res.ok) return { status: 'NONE', conditions: [] };
-      const data = (await res.json()) as { projectStatus: { status: 'OK' | 'ERROR' | 'WARN'; conditions?: any[] } };
+      const data = (await res.json()) as { projectStatus: { status: 'OK' | 'ERROR' | 'WARN'; conditions?: QualityGateCondition[] } };
       const status = data.projectStatus;
       return {
         status: status.status,
-        conditions: (status.conditions || []).map((c: { metricKey: string; status: string; actualValue?: string }) => ({
+        conditions: (status.conditions || []).map((c) => ({
           metric: c.metricKey,
           status: c.status,
           actual: c.actualValue,

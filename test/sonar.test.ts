@@ -24,9 +24,32 @@ describe('Sonar', () => {
       })
     );
     expect(issues['src/a.ts']).toHaveLength(1);
-    expect(issues['src/a.ts'][0].file).toBe('src/a.ts');
+    expect(issues['src/a.ts'][0].component).toBe('my-project:src/a.ts');
   });
 
+  it('should map hotspots correctly', async () => {
+    const fakeFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        hotspots: [
+          {
+            component: 'my-project:src/a.ts',
+            line: 10,
+            ruleKey: 'rule1',
+            message: 'msg',
+            vulnerabilityProbability: 'high',
+          },
+        ],
+      }),
+    });
+
+    const sonar = new Sonar({ url: 'https://sonar.io', fetchFn: fakeFetch as any });
+    const hotspots = await sonar.hotspotsByFile('my-project');
+
+    expect(hotspots['src/a.ts']).toHaveLength(1);
+    expect(hotspots['src/a.ts'][0].component).toBe('my-project:src/a.ts');
+    expect(hotspots['src/a.ts'][0].ruleKey).toBe('rule1');
+  });
   it('should return empty on HTTP 500', async () => {
     const fakeFetch = vi.fn().mockResolvedValue({ ok: false, status: 500 });
     const sonar = new Sonar({ url: 'https://sonar.io', fetchFn: fakeFetch as any });
