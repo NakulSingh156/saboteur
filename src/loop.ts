@@ -136,7 +136,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         await checkpoints.save(cp);
 
         const huntResult = await (agents.hunt ?? (await import('./agents/hunter.js')).hunt)({
-          tirion, git, exec, cfg, worktree: mutantWt
+          tirion, git, exec, cfg, worktree: mainWt
         }, mutant, a, previousFailure);
 
         if ('error' in huntResult) {

@@ -8,4 +8,4 @@
 Test-suite strength: 0.0%
 Killed: 0, Survived: 0, Parked: 0
 
-Duration: 461.6s
+Duration: 1422.8s

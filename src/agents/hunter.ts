@@ -54,21 +54,27 @@ export async function hunt(
   }
 
   // Check git status - only the new test file should exist
-  const status = await deps.exec("git", ["status", "--porcelain"], { cwd: deps.worktree });
+  const status = await deps.exec("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: deps.worktree });
   if (status.code !== 0) {
     await deps.git.resetHard(deps.worktree);
     return { error: "Git status failed", costUsd: result.costUsd };
   }
 
-  const untrackedFiles = status.stdout
-    .trim()
+  const lines = status.stdout
     .split('\n')
-    .filter(line => line.startsWith('??'))
-    .map(line => line.substring(3).trim());
+    .map(l => l.trim())
+    .filter(l => l.length > 0);
 
-  if (untrackedFiles.length !== 1 || untrackedFiles[0] !== testPath) {
+  for (const line of lines) {
+    if (line !== `?? ${testPath}`) {
+      await deps.git.resetHard(deps.worktree);
+      return { error: `Expected only ${testPath} to be created, got: ${line}`, costUsd: result.costUsd };
+    }
+  }
+
+  if (lines.length === 0) {
     await deps.git.resetHard(deps.worktree);
-    return { error: `Expected only ${testPath} to be created, got: ${untrackedFiles.join(', ')}`, costUsd: result.costUsd };
+    return { error: `Expected ${testPath} to be created, but no changes found`, costUsd: result.costUsd };
   }
 
   return { testPath, code, costUsd: result.costUsd };
