@@ -17,6 +17,14 @@ export interface ExecOptions {
 
 export type Exec = (cmd: string, args: string[], opts: ExecOptions) => Promise<ExecResult>;
 
+function killProcessGroup(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+  }
+}
+
 export const realExec: Exec = async (cmd, args, opts) => {
   return new Promise((resolve) => {
     const start = Date.now();
@@ -29,13 +37,20 @@ export const realExec: Exec = async (cmd, args, opts) => {
     let stdout = '';
     let stderr = '';
     let timedOut = false;
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+    let sigkillTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearTimers = () => {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (sigkillTimer) clearTimeout(sigkillTimer);
+    };
 
     if (opts.timeoutMs) {
-      setTimeout(() => {
+      timeoutTimer = setTimeout(() => {
         timedOut = true;
-        if (child.pid) process.kill(-child.pid, 'SIGTERM');
-        setTimeout(() => {
-          if (child.pid) process.kill(-child.pid, 'SIGKILL');
+        if (child.pid) killProcessGroup(child.pid, 'SIGTERM');
+        sigkillTimer = setTimeout(() => {
+          if (child.pid) killProcessGroup(child.pid, 'SIGKILL');
         }, 5000);
       }, opts.timeoutMs);
     }
@@ -49,11 +64,23 @@ export const realExec: Exec = async (cmd, args, opts) => {
     child.stderr.on('data', (data) => (stderr += data));
 
     child.on('close', (code) => {
+      clearTimers();
       resolve({
         code: code ?? 0,
         stdout,
         stderr,
         timedOut,
+        durationMs: Date.now() - start,
+      });
+    });
+
+    child.on('error', (err) => {
+      clearTimers();
+      resolve({
+        code: 127,
+        stdout,
+        stderr: err.message,
+        timedOut: false,
         durationMs: Date.now() - start,
       });
     });
