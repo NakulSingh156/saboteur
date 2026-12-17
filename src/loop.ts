@@ -184,7 +184,14 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         cp.stats.proved++;
         memory = recordOutcome(memory, mutant.file, mutant.description, 'proved', clock().toISOString());
         await memoryStore.save(memory);
-        await runLog.append(cycleNum, 'test_proved', { mutantId: mutant.id, file: mutant.file, description: mutant.description, testPath, spentUsd: ledger.spent });
+        // Save proved test and mutant diff to runsDir
+        const provedDir = join(cfg.runsDir, runId, 'proved');
+        await fs.mkdir(provedDir, { recursive: true });
+        const testFilePath = join(provedDir, `${mutant.id}.test.ts`);
+        const diffFilePath = join(provedDir, `${mutant.id}.diff`);
+        await fs.writeFile(testFilePath, testCode);
+        await fs.writeFile(diffFilePath, mutant.diff);
+        await runLog.append(cycleNum, 'test_proved', { mutantId: mutant.id, file: mutant.file, description: mutant.description, testPath, spentUsd: ledger.spent, savedTo: { test: testFilePath, diff: diffFilePath } });
 
         cp.phase = 'publish';
         await checkpoints.save(cp);
@@ -200,7 +207,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
       } else {
         memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
         await memoryStore.save(memory);
-        await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent });
+        await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent, mainOutput: proof.mainOutput.slice(-1500), mutantOutput: proof.mutantOutput.slice(-1500) });
         cp.stats.parked++;
       }
 
@@ -381,7 +388,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
       checkpoint.current.diff = mutant.diff;
       checkpoint.current.description = mutant.description;
       checkpoint.stats.planted++;
-      await runLog.append(cycleNum, 'mutant_planted', { mutantId: mutant.id, file: mutant.file, description: mutant.description, costUsd: mutant.costUsd, spentUsd: ledger.spent });
+      await runLog.append(cycleNum, 'mutant_planted', { mutantId: mutant.id, file: mutant.file, description: mutant.description, costUsd: mutant.costUsd, spentUsd: ledger.spent, diff: mutant.diff });
       await checkpoints.save(checkpoint);
 
       checkpoint.phase = 'referee';

@@ -64,3 +64,16 @@
 {"ts":"2026-12-17T22:35:13.223Z","runId":"2026-12-17T21-32-14.451Z","cycle":13,"type":"gate_status","data":{"mutantId":"3ed3a636f1","skipped":"PUBLISH not set"}}
 {"ts":"2026-12-17T22:35:13.446Z","runId":"2026-12-17T21-32-14.451Z","cycle":14,"type":"cycle_started","data":{"cycle":14}}
 {"ts":"2026-12-17T22:35:13.777Z","runId":"2026-12-17T21-32-14.451Z","cycle":14,"type":"target_chosen","data":{"file":"src/encoding.ts","kind":"synthetic","reason":"lines:177,issues:0,survival:0.00,new:1"}}
+{"ts":"2026-12-17T22:36:51.652Z","runId":"2026-12-17T21-32-14.451Z","cycle":14,"type":"mutant_planted","data":{"mutantId":"5c846d548e","file":"src/encoding.ts","description":"`encodeParam` uses `ENC_ENC_SLASH_RE` instead of `SLASH_RE`, so raw `/` characters in params are left unencoded while double-encoded `%252f` sequences are rewritten to `%2F`.","costUsd":0,"spentUsd":0}}
+{"ts":"2026-12-17T22:36:53.637Z","runId":"2026-12-17T21-32-14.451Z","cycle":14,"type":"mutant_killed","data":{"mutantId":"5c846d548e","durationMs":1974,"spentUsd":0}}
+{"ts":"2026-12-17T22:36:53.784Z","runId":"2026-12-17T21-32-14.451Z","cycle":15,"type":"cycle_started","data":{"cycle":15}}
+{"ts":"2026-12-17T22:36:54.520Z","runId":"2026-12-17T21-32-14.451Z","cycle":15,"type":"target_chosen","data":{"file":"src/query.ts","kind":"resurrection","reason":"resurrection: fix(query): use `Object.create(null)` (#290)"}}
+{"ts":"2026-12-17T22:36:54.749Z","runId":"2026-12-17T21-32-14.451Z","cycle":15,"type":"mutant_rejected","data":{"reason":"Too many changes","costUsd":null,"spentUsd":0}}
+{"ts":"2026-12-17T22:36:54.916Z","runId":"2026-12-17T21-32-14.451Z","cycle":16,"type":"cycle_started","data":{"cycle":16}}
+{"ts":"2026-12-17T22:36:55.154Z","runId":"2026-12-17T21-32-14.451Z","cycle":16,"type":"target_chosen","data":{"file":"src/parse.ts","kind":"synthetic","reason":"lines:230,issues:1,survival:0.00,new:0"}}
+{"ts":"2026-12-17T22:37:47.935Z","runId":"2026-12-17T21-32-14.451Z","cycle":16,"type":"mutant_planted","data":{"mutantId":"915134e731","file":"src/parse.ts","description":"The `auth` slice in `parseURL` trims with `slice(0, Math.max(0, auth.length))` instead of `auth.length - 1`, leaving the trailing `@` in the parsed auth string.","costUsd":0,"spentUsd":0}}
+{"ts":"2026-12-17T22:37:49.605Z","runId":"2026-12-17T21-32-14.451Z","cycle":16,"type":"mutant_killed","data":{"mutantId":"915134e731","durationMs":1662,"spentUsd":0}}
+{"ts":"2026-12-17T22:37:49.763Z","runId":"2026-12-17T21-32-14.451Z","cycle":17,"type":"cycle_started","data":{"cycle":17}}
+{"ts":"2026-12-17T22:37:50.071Z","runId":"2026-12-17T21-32-14.451Z","cycle":17,"type":"target_chosen","data":{"file":"src/parse.ts","kind":"synthetic","reason":"lines:230,issues:1,survival:0.00,new:0"}}
+{"ts":"2026-12-17T22:41:20.442Z","runId":"2026-12-17T21-32-14.451Z","cycle":17,"type":"mutant_planted","data":{"mutantId":"da7083cc6f","file":"src/parse.ts","description":"The strict filename regex now requires the last segment to start with a non-dot character, so dotfiles (e.g. `/path/to/.env`) silently return undefined in strict mode instead of being extracted as filenames.","costUsd":0,"spentUsd":0}}
+{"ts":"2026-12-17T22:41:22.128Z","runId":"2026-12-17T21-32-14.451Z","cycle":17,"type":"mutant_survived","data":{"mutantId":"da7083cc6f","durationMs":1682}}
