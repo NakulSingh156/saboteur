@@ -110,6 +110,132 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
   let consecutiveErrors = 0;
   const startTime = Date.now();
 
+  // Inner function: hunt -> prove -> publish -> memory/stats
+  async function runHuntProvePublish(
+    cp: Checkpoint,
+    cycleNum: number,
+    mutant: Mutant,
+    startPhase: 'hunt' | 'prove' | 'publish',
+    attempt: number
+  ): Promise<{ completed: boolean; shouldContinue: boolean }> {
+    let huntSuccess = false;
+    let testPath = cp.current?.testPath || '';
+    let testCode = cp.current?.testCode || '';
+    let previousFailure: string | undefined;
+
+    // If resuming from 'prove' or 'publish', we already have testPath/testCode
+    if (startPhase === 'prove' || startPhase === 'publish') {
+      huntSuccess = true;
+    }
+
+    // Hunt phase
+    if (startPhase === 'hunt') {
+      for (let a = attempt; a <= cfg.hunterAttempts; a++) {
+        cp.phase = 'hunt';
+        cp.current!.attempts = a;
+        await checkpoints.save(cp);
+
+        const huntResult = await (agents.hunt ?? (await import('./agents/hunter.js')).hunt)({
+          tirion, git, exec, cfg, worktree: mutantWt
+        }, mutant, a, previousFailure);
+
+        if ('error' in huntResult) {
+          ledger.add(huntResult.costUsd);
+          cp.spentUsd = ledger.spent;
+          await runLog.append(cycleNum, 'hunter_attempt', { mutantId: mutant.id, attempt: a, error: huntResult.error, costUsd: huntResult.costUsd, spentUsd: ledger.spent });
+          previousFailure = huntResult.error;
+          continue;
+        }
+
+        testPath = huntResult.testPath;
+        testCode = huntResult.code;
+        ledger.add(huntResult.costUsd);
+        cp.spentUsd = ledger.spent;
+        await runLog.append(cycleNum, 'hunter_attempt', { mutantId: mutant.id, attempt: a, testPath, costUsd: huntResult.costUsd, spentUsd: ledger.spent });
+        huntSuccess = true;
+        break;
+      }
+
+      if (!huntSuccess) {
+        cp.stats.parked++;
+        memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
+        await memoryStore.save(memory);
+        await runLog.append(cycleNum, 'mutant_parked', { mutantId: mutant.id, file: mutant.file, description: mutant.description, spentUsd: ledger.spent });
+        await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+        cp.current = undefined;
+        cp.cycle++;
+        await checkpoints.save(cp);
+        return { completed: true, shouldContinue: true };
+      }
+
+      cp.current!.testPath = testPath;
+      cp.current!.testCode = testCode;
+      await checkpoints.save(cp);
+    }
+
+    // Prove phase
+    if (startPhase === 'hunt' || startPhase === 'prove') {
+      cp.phase = 'prove';
+      await checkpoints.save(cp);
+
+      const proof = await (agents.prove ?? (await import('./agents/prover.js')).prove)({ exec, git, cfg }, mainWt, mutant, testPath);
+
+      if (proof.passesOnMain && proof.failsOnMutant && proof.suiteGreenOnMain) {
+        cp.stats.proved++;
+        memory = recordOutcome(memory, mutant.file, mutant.description, 'proved', clock().toISOString());
+        await memoryStore.save(memory);
+        await runLog.append(cycleNum, 'test_proved', { mutantId: mutant.id, file: mutant.file, description: mutant.description, testPath, spentUsd: ledger.spent });
+
+        cp.phase = 'publish';
+        await checkpoints.save(cp);
+
+        const publishResult = await (agents.publish ?? (await import('./agents/publisher.js')).publish)({ exec, git, cfg }, mainWt, mutant, testPath, proof, runId);
+
+        if (publishResult.url) {
+          cp.stats.prs++;
+          await runLog.append(cycleNum, 'pr_opened', { mutantId: mutant.id, url: publishResult.url });
+        } else if (publishResult.skipped) {
+          await runLog.append(cycleNum, 'gate_status', { mutantId: mutant.id, skipped: publishResult.skipped });
+        }
+      } else {
+        memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
+        await memoryStore.save(memory);
+        await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent });
+        cp.stats.parked++;
+      }
+
+      await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+      cp.current = undefined;
+      cp.cycle++;
+      await checkpoints.save(cp);
+      return { completed: true, shouldContinue: true };
+    }
+
+    // Publish phase (resuming from publish)
+    if (startPhase === 'publish') {
+      cp.phase = 'publish';
+      await checkpoints.save(cp);
+
+      const proof = await (agents.prove ?? (await import('./agents/prover.js')).prove)({ exec, git, cfg }, mainWt, mutant, testPath);
+      const publishResult = await (agents.publish ?? (await import('./agents/publisher.js')).publish)({ exec, git, cfg }, mainWt, mutant, testPath, proof, runId);
+
+      if (publishResult.url) {
+        cp.stats.prs++;
+        await runLog.append(cycleNum, 'pr_opened', { mutantId: mutant.id, url: publishResult.url });
+      } else if (publishResult.skipped) {
+        await runLog.append(cycleNum, 'gate_status', { mutantId: mutant.id, skipped: publishResult.skipped });
+      }
+
+      await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+      cp.current = undefined;
+      cp.cycle++;
+      await checkpoints.save(cp);
+      return { completed: true, shouldContinue: true };
+    }
+
+    return { completed: false, shouldContinue: true };
+  }
+
   while (true) {
     if (stopSignal.stopped) {
       await runLog.append(checkpoint.cycle, 'budget_stop', { reason: 'stop_signal', spentUsd: ledger.spent });
@@ -132,6 +258,87 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
 
     const cycleNum = checkpoint.cycle;
     await runLog.append(cycleNum, 'cycle_started', { cycle: cycleNum });
+
+    // Check if we're resuming from a checkpoint with a saved mutant
+    if (checkpoint.current?.diff && (checkpoint.phase === 'hunt' || checkpoint.phase === 'prove' || checkpoint.phase === 'publish')) {
+      // Rebuild mutant from checkpoint
+      const mutant: Mutant = {
+        id: checkpoint.current.mutantId,
+        file: checkpoint.current.file,
+        kind: checkpoint.current.kind,
+        diff: checkpoint.current.diff,
+        description: checkpoint.current.description || '',
+        costUsd: 0 // cost already accounted for
+      };
+      
+      await runLog.append(cycleNum, 'run_resumed', { phase: checkpoint.phase, mutantId: mutant.id });
+      
+      const attempt = checkpoint.current.attempts || 1;
+      const result = await runHuntProvePublish(checkpoint, cycleNum, mutant, checkpoint.phase, attempt);
+      if (result.completed) {
+        consecutiveErrors = 0;
+        continue;
+      }
+    }
+    
+    // If phase is 'sabotage' or 'referee' with a diff, re-run the referee on the re-applied diff
+    if (checkpoint.current?.diff && (checkpoint.phase === 'sabotage' || checkpoint.phase === 'referee')) {
+      // Rebuild mutant from checkpoint
+      const mutant: Mutant = {
+        id: checkpoint.current.mutantId,
+        file: checkpoint.current.file,
+        kind: checkpoint.current.kind,
+        diff: checkpoint.current.diff,
+        description: checkpoint.current.description || '',
+        costUsd: 0
+      };
+      
+      await runLog.append(cycleNum, 'run_resumed', { phase: checkpoint.phase, mutantId: mutant.id });
+      
+      checkpoint.phase = 'referee';
+      await checkpoints.save(checkpoint);
+
+      const refereeResult = await (agents.referee ?? (await import('./agents/referee.js')).referee)({ exec, cfg }, mutantWt);
+
+      if (refereeResult.verdict === 'killed') {
+        checkpoint.stats.killed++;
+        memory = recordOutcome(memory, mutant.file, mutant.description, 'killed', clock().toISOString());
+        await memoryStore.save(memory);
+        ledger.add(0);
+        checkpoint.spentUsd = ledger.spent;
+        await runLog.append(cycleNum, 'mutant_killed', { mutantId: mutant.id, durationMs: refereeResult.durationMs, spentUsd: ledger.spent });
+        await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+        checkpoint.current = undefined;
+        checkpoint.cycle++;
+        await checkpoints.save(checkpoint);
+        consecutiveErrors = 0;
+        continue;
+      }
+
+      if (refereeResult.verdict === 'broken') {
+        ledger.add(0);
+        checkpoint.spentUsd = ledger.spent;
+        await runLog.append(cycleNum, 'mutant_rejected', { reason: 'broken', output: refereeResult.output, spentUsd: ledger.spent });
+        await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+        checkpoint.current = undefined;
+        checkpoint.cycle++;
+        await checkpoints.save(checkpoint);
+        consecutiveErrors = 0;
+        continue;
+      }
+
+      checkpoint.stats.survived++;
+      checkpoint.phase = 'hunt';
+      await checkpoints.save(checkpoint);
+      await runLog.append(cycleNum, 'mutant_survived', { mutantId: mutant.id, durationMs: refereeResult.durationMs });
+
+      const result = await runHuntProvePublish(checkpoint, cycleNum, mutant, 'hunt', 1);
+      if (result.completed) {
+        consecutiveErrors = 0;
+        continue;
+      }
+    }
+
     checkpoint.phase = 'scout';
     await checkpoints.save(checkpoint);
 
@@ -162,6 +369,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         await runLog.append(cycleNum, 'mutant_rejected', { reason: mutantResult.rejected, costUsd: mutantResult.costUsd, spentUsd: ledger.spent });
         await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
         checkpoint.current = undefined;
+        checkpoint.cycle++;
         await checkpoints.save(checkpoint);
         continue;
       }
@@ -207,90 +415,15 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
       }
 
       checkpoint.stats.survived++;
-      await runLog.append(cycleNum, 'mutant_survived', { mutantId: mutant.id, durationMs: refereeResult.durationMs });
+      checkpoint.phase = 'hunt';
       await checkpoints.save(checkpoint);
+      await runLog.append(cycleNum, 'mutant_survived', { mutantId: mutant.id, durationMs: refereeResult.durationMs });
 
-      let huntSuccess = false;
-      let testPath = '';
-      let testCode = '';
-      let previousFailure: string | undefined;
-
-      for (let attempt = 1; attempt <= cfg.hunterAttempts; attempt++) {
-        checkpoint.phase = 'hunt';
-        checkpoint.current.attempts = attempt;
-        await checkpoints.save(checkpoint);
-
-        const huntResult = await (agents.hunt ?? (await import('./agents/hunter.js')).hunt)({
-          tirion, git, exec, cfg, worktree: mutantWt
-        }, mutant, attempt, previousFailure);
-
-        if ('error' in huntResult) {
-          ledger.add(huntResult.costUsd);
-          checkpoint.spentUsd = ledger.spent;
-          await runLog.append(cycleNum, 'hunter_attempt', { mutantId: mutant.id, attempt, error: huntResult.error, costUsd: huntResult.costUsd, spentUsd: ledger.spent });
-          previousFailure = huntResult.error;
-          continue;
-        }
-
-        testPath = huntResult.testPath;
-        testCode = huntResult.code;
-        ledger.add(huntResult.costUsd);
-        checkpoint.spentUsd = ledger.spent;
-        await runLog.append(cycleNum, 'hunter_attempt', { mutantId: mutant.id, attempt, testPath, costUsd: huntResult.costUsd, spentUsd: ledger.spent });
-        huntSuccess = true;
-        break;
-      }
-
-      if (!huntSuccess) {
-        checkpoint.stats.parked++;
-        memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
-        await memoryStore.save(memory);
-        await runLog.append(cycleNum, 'mutant_parked', { mutantId: mutant.id, file: mutant.file, description: mutant.description, spentUsd: ledger.spent });
-        await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
-        checkpoint.current = undefined;
-        checkpoint.cycle++;
-        await checkpoints.save(checkpoint);
+      const result = await runHuntProvePublish(checkpoint, cycleNum, mutant, 'hunt', 1);
+      if (result.completed) {
+        consecutiveErrors = 0;
         continue;
       }
-
-      checkpoint.current.testPath = testPath;
-      checkpoint.current.testCode = testCode;
-      await checkpoints.save(checkpoint);
-
-      checkpoint.phase = 'prove';
-      await checkpoints.save(checkpoint);
-
-      const proof = await (agents.prove ?? (await import('./agents/prover.js')).prove)({ exec, git, cfg }, mainWt, mutant, testPath);
-
-      if (proof.passesOnMain && proof.failsOnMutant && proof.suiteGreenOnMain) {
-        checkpoint.stats.proved++;
-        memory = recordOutcome(memory, mutant.file, mutant.description, 'proved', clock().toISOString());
-        await memoryStore.save(memory);
-        await runLog.append(cycleNum, 'test_proved', { mutantId: mutant.id, file: mutant.file, description: mutant.description, testPath, spentUsd: ledger.spent });
-
-        checkpoint.phase = 'publish';
-        await checkpoints.save(checkpoint);
-
-        const publishResult = await (agents.publish ?? (await import('./agents/publisher.js')).publish)({ exec, git, cfg }, mainWt, mutant, testPath, proof, runId);
-
-        if (publishResult.url) {
-          checkpoint.stats.prs++;
-          await runLog.append(cycleNum, 'pr_opened', { mutantId: mutant.id, url: publishResult.url });
-        } else if (publishResult.skipped) {
-          await runLog.append(cycleNum, 'gate_status', { mutantId: mutant.id, skipped: publishResult.skipped });
-        }
-      } else {
-        memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
-        await memoryStore.save(memory);
-        await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent });
-        checkpoint.stats.parked++;
-      }
-
-      await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
-      checkpoint.current = undefined;
-      checkpoint.cycle++;
-      await checkpoints.save(checkpoint);
-      consecutiveErrors = 0;
 
     } catch (error) {
       consecutiveErrors++;
