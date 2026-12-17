@@ -1,0 +1,91 @@
+import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
+
+export type EventType =
+  | 'run_started'
+  | 'run_resumed'
+  | 'cycle_started'
+  | 'target_chosen'
+  | 'mutant_planted'
+  | 'mutant_rejected'
+  | 'mutant_killed'
+  | 'mutant_survived'
+  | 'hunter_attempt'
+  | 'test_proved'
+  | 'test_failed_proof'
+  | 'mutant_parked'
+  | 'pr_opened'
+  | 'budget_stop'
+  | 'time_stop'
+  | 'cycle_error'
+  | 'run_finished'
+  | 'gate_status';
+
+export interface RunEvent {
+  ts: string;
+  runId: string;
+  cycle: number;
+  type: EventType;
+  data: Record<string, unknown>;
+}
+
+export class RunLog {
+  readonly dir: string;
+  private readonly secrets: string[];
+  private readonly clock: () => Date;
+
+  constructor(runsDir: string, runId: string, clock: () => Date = () => new Date(), secrets: string[] = ['TOKEN', 'KEY', 'SECRET']) {
+    this.dir = join(runsDir, runId);
+    this.clock = clock;
+    this.secrets = secrets;
+  }
+
+  private redact(obj: Record<string, unknown>): Record<string, unknown> {
+    const redacted: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(obj)) {
+      if (this.secrets.some((s) => key.toUpperCase().endsWith(s))) {
+        redacted[key] = '***REDACTED***';
+      } else {
+        redacted[key] = value;
+      }
+    }
+    return redacted;
+  }
+
+  async append(cycle: number, type: EventType, data: Record<string, unknown> = {}): Promise<RunEvent> {
+    const event: RunEvent = {
+      ts: this.clock().toISOString(),
+      runId: this.dir.split('/').pop()!,
+      cycle,
+      type,
+      data: this.redact(data),
+    };
+    await fs.mkdir(this.dir, { recursive: true });
+    await fs.appendFile(join(this.dir, 'events.jsonl'), JSON.stringify(event) + '\n');
+    process.stdout.write(`[${event.ts}] ${cycle} ${type}\n`);
+    return event;
+  }
+
+  async readAll(): Promise<RunEvent[]> {
+    try {
+      const content = await fs.readFile(join(this.dir, 'events.jsonl'), 'utf8');
+      const lines = content.split('\n');
+      const events: RunEvent[] = [];
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          events.push(JSON.parse(line));
+        } catch {
+          // Tolerate torn last line
+        }
+      }
+      return events;
+    } catch {
+      return [];
+    }
+  }
+}
+
+export function newRunId(clock: () => Date = () => new Date()): string {
+  return clock().toISOString().replace(/:/g, '-');
+}
