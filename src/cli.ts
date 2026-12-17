@@ -184,3 +184,8 @@ export async function main(): Promise<void> {
   }
 }
 
+const entry = process.argv[1] ? pathToFileURL(process.argv[1]).href : "";
+if (import.meta.url === entry) {
+  await main();
+}
+
