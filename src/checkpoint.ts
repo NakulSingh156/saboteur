@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { errnoCode } from './errors.js';
 
 export type Phase = 'scout' | 'sabotage' | 'referee' | 'hunt' | 'prove' | 'publish' | 'done';
 
@@ -40,9 +41,9 @@ export class CheckpointStore {
     try {
       const content = await fs.readFile(this.file, 'utf8');
       return JSON.parse(content) as Checkpoint;
-    } catch (e: any) {
-      if (e.code === 'ENOENT') return undefined;
-      throw new Error(`Failed to load checkpoint: ${e.message}`);
+    } catch (e: unknown) {
+      if (errnoCode(e) === 'ENOENT') return undefined;
+      throw new Error(`Failed to load checkpoint from ${this.file}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -55,8 +56,8 @@ export class CheckpointStore {
   async clear(): Promise<void> {
     try {
       await fs.unlink(this.file);
-    } catch (e: any) {
-      if (e.code !== 'ENOENT') throw e;
+    } catch (e: unknown) {
+      if (errnoCode(e) !== 'ENOENT') throw e;
     }
   }
 }

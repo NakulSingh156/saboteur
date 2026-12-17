@@ -18,6 +18,7 @@ export interface Memory {
 }
 
 import { promises as fs } from 'node:fs';
+import { errnoCode } from './errors.js';
 
 export class MemoryStore {
   private readonly file: string;
@@ -30,11 +31,11 @@ export class MemoryStore {
     try {
       const content = await fs.readFile(this.file, 'utf8');
       return JSON.parse(content) as Memory;
-    } catch (e: any) {
-      if (e.code === 'ENOENT') {
+    } catch (e: unknown) {
+      if (errnoCode(e) === 'ENOENT') {
         return { version: 1, files: {}, patterns: [] };
       }
-      throw e;
+      throw new Error(`Failed to load memory from ${this.file}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -56,10 +57,17 @@ export function recordOutcome(
   const newMemory = JSON.parse(JSON.stringify(m)); // deep copy
   const stats = newMemory.files[file] || { planted: 0, killed: 0, survived: 0, proved: 0, parked: 0 };
   
-  if (outcome === 'killed') stats.killed++;
-  else if (outcome === 'survived') stats.survived++;
-  else if (outcome === 'proved') stats.proved++;
-  else if (outcome === 'parked') stats.parked++;
+  if (outcome === 'killed') {
+    stats.killed++;
+    stats.planted++;
+  } else if (outcome === 'survived') {
+    stats.survived++;
+    stats.planted++;
+  } else if (outcome === 'proved') {
+    stats.proved++;
+  } else if (outcome === 'parked') {
+    stats.parked++;
+  }
   
   newMemory.files[file] = stats;
   newMemory.patterns.push({ description, file, outcome, at });
