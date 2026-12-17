@@ -1,8 +1,18 @@
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import { promises as fs } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, dirname } from 'node:path';
 import process from 'node:process';
+import { Config, loadConfig } from './config.js';
+import { realExec } from './exec.js';
+import { Git } from './git.js';
+import { Sonar } from './sonar.js';
+import { CheckpointStore, freshCheckpoint } from './checkpoint.js';
+import { MemoryStore } from './memory.js';
+import { RunLog, newRunId } from './runlog.js';
+import { LoopDeps } from './loop.js';
+import { createOmegaTirionRunner } from './tirion.js';
+import { SubagentSupervisor, FileSubagentSessionStore, LocalSandbox } from '@future-agi/omega-core';
 
 export interface ParsedCommand {
   cmd: 'night' | 'report' | 'status';
@@ -65,6 +75,49 @@ export async function listSrcFiles(root: string, srcDir: string): Promise<Map<st
   return result;
 }
 
+export async function buildDeps(cfg: Config, stopSignal: { stopped: boolean }): Promise<LoopDeps> {
+  const supervisor = new SubagentSupervisor({
+    store: new FileSubagentSessionStore(join(cfg.stateDir, 'omega-sessions.json')),
+    maxConcurrent: 1,
+  });
+  await supervisor.sweepStaleSessions('previous process died');
+
+  const sandbox = new LocalSandbox(dirname(cfg.targetRepo));
+
+  const tirion = createOmegaTirionRunner({
+    bin: cfg.tirionBin,
+    supervisor,
+    sandbox,
+    runId: 'night',
+    log: undefined,
+  });
+
+  const clock = () => new Date();
+  const rng = Math.random;
+  const checkpoints = new CheckpointStore(join(cfg.stateDir, 'checkpoint.json'));
+  const memoryStore = new MemoryStore(join(cfg.stateDir, 'memory.json'));
+  const log = (runId: string) => new RunLog(cfg.runsDir, runId);
+  const listSrcFilesFn = async () => {
+    const map = await listSrcFiles(cfg.targetRepo, cfg.targetSrcGlob);
+    return Array.from(map.entries()).map(([file, lines]) => ({ file, lines }));
+  };
+
+  return {
+    cfg,
+    exec: realExec,
+    git: new Git(realExec, cfg.targetRepo),
+    sonar: new Sonar({ url: cfg.sonarUrl, token: cfg.sonarToken }),
+    tirion,
+    clock,
+    rng,
+    checkpoints,
+    memoryStore,
+    log,
+    listSrcFiles: listSrcFilesFn,
+    stopSignal,
+  };
+}
+
 export async function main(): Promise<void> {
   try {
     process.loadEnvFile?.();
@@ -73,24 +126,61 @@ export async function main(): Promise<void> {
   }
 
   const parsed = parseCommand(process.argv.slice(2));
-  
+  const stopSignal = { stopped: false };
+
+  process.on('SIGINT', () => {
+    stopSignal.stopped = true;
+    console.log('stopping after this phase');
+  });
+  process.on('SIGTERM', () => {
+    stopSignal.stopped = true;
+    console.log('stopping after this phase');
+  });
+
   switch (parsed.cmd) {
-    case 'night':
-      console.log('Running night...');
-      // TODO: Implement night command - will call runNight with real deps
+    case 'night': {
+      const cfg = loadConfig(process.env, process.cwd());
+      const deps = await buildDeps(cfg, stopSignal);
+      const cp = await (await import('./loop.js')).runNight(deps);
+      console.log(JSON.stringify({ runId: cp.runId, cycle: cp.cycle, phase: cp.phase, spentUsd: cp.spentUsd, stats: cp.stats }));
+      process.exit(0);
+    }
+    case 'report': {
+      const cfg = loadConfig(process.env, process.cwd());
+      const checkpointStore = new CheckpointStore(join(cfg.stateDir, 'checkpoint.json'));
+      const checkpoint = await checkpointStore.load();
+      const runId = parsed.runId ?? checkpoint?.runId;
+      if (!runId) {
+        console.error('No runId provided and no checkpoint found');
+        process.exit(1);
+      }
+      const runLog = new RunLog(cfg.runsDir, runId);
+      const events = await runLog.readAll();
+      const memoryStore = new MemoryStore(join(cfg.stateDir, 'memory.json'));
+      const memory = await memoryStore.load();
+      const { morningReport, writeReports } = await import('./report.js');
+      const reportMd = morningReport(events, memory);
+      await writeReports(join(cfg.runsDir, runId), cfg.runsDir, reportMd);
+      console.log(join(cfg.runsDir, runId, 'morning-report.md'));
       break;
-    case 'report':
-      console.log(`Generating report${parsed.runId ? ` for ${parsed.runId}` : ''}...`);
-      // TODO: Implement report command
+    }
+    case 'status': {
+      const cfg = loadConfig(process.env, process.cwd());
+      const checkpointStore = new CheckpointStore(join(cfg.stateDir, 'checkpoint.json'));
+      const checkpoint = await checkpointStore.load();
+      if (!checkpoint) {
+        console.log('no run yet');
+      } else {
+        console.log(JSON.stringify({
+          runId: checkpoint.runId,
+          cycle: checkpoint.cycle,
+          phase: checkpoint.phase,
+          spentUsd: checkpoint.spentUsd,
+          stats: checkpoint.stats,
+        }));
+      }
       break;
-    case 'status':
-      console.log('Checking status...');
-      // TODO: Implement status command
-      break;
+    }
   }
 }
 
-const currentFileUrl = pathToFileURL(process.argv[1]).href;
-if (import.meta.url === currentFileUrl) {
-  await main();
-}

@@ -122,6 +122,8 @@ describe('listSrcFiles', () => {
 describe('main function', () => {
   beforeEach(() => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('process.exit'); });
     resetArgv([]);
   });
 
@@ -130,27 +132,15 @@ describe('main function', () => {
     Object.defineProperty(process, 'argv', { value: originalArgv, writable: true, configurable: true });
   });
 
-  it('runs night command', async () => {
-    resetArgv(['night']);
-    await main();
-    expect(console.log).toHaveBeenCalledWith('Running night...');
-  });
-
-  it('runs report command without runId', async () => {
-    resetArgv(['report']);
-    await main();
-    expect(console.log).toHaveBeenCalledWith('Generating report...');
-  });
-
-  it('runs report command with runId', async () => {
-    resetArgv(['report', 'run-123']);
-    await main();
-    expect(console.log).toHaveBeenCalledWith('Generating report for run-123...');
-  });
-
-  it('runs status command', async () => {
+  it('runs status command with empty state dir', async () => {
     resetArgv(['status']);
     await main();
-    expect(console.log).toHaveBeenCalledWith('Checking status...');
+    expect(console.log).toHaveBeenCalledWith('no run yet');
+  });
+
+  it('runs report command without runId exits with error', async () => {
+    resetArgv(['report']);
+    await expect(main()).rejects.toThrow('process.exit');
+    expect(console.error).toHaveBeenCalledWith('No runId provided and no checkpoint found');
   });
 });
