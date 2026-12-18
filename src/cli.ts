@@ -10,18 +10,20 @@ import { Sonar } from './sonar.js';
 import { CheckpointStore, freshCheckpoint } from './checkpoint.js';
 import { MemoryStore } from './memory.js';
 import { RunLog, newRunId } from './runlog.js';
+import { buildSeries, renderSvg } from './chart.js';
 import { LoopDeps } from './loop.js';
 import { createOmegaTirionRunner } from './tirion.js';
 import { SubagentSupervisor, FileSubagentSessionStore, LocalSandbox } from '@future-agi/omega-core';
 
 export interface ParsedCommand {
-  cmd: 'night' | 'report' | 'status';
+  cmd: 'night' | 'report' | 'status' | 'chart';
   runId?: string;
+  runIds?: string[];
 }
 
 export function parseCommand(argv: string[]): ParsedCommand {
   if (argv.length === 0) {
-    throw new Error('No command provided. Usage: night | report [runId] | status');
+    throw new Error('No command provided. Usage: night | report [runId] | status | chart [runId...]');
   }
 
   const cmd = argv[0];
@@ -41,8 +43,10 @@ export function parseCommand(argv: string[]): ParsedCommand {
         throw new Error('status command does not accept arguments');
       }
       return { cmd: 'status' };
+    case 'chart':
+      return { cmd: 'chart', runIds: argv.slice(1) };
     default:
-      throw new Error(`Unknown command: ${cmd}. Usage: night | report [runId] | status`);
+      throw new Error(`Unknown command: ${cmd}. Usage: night | report [runId] | status | chart [runId...]`);
   }
 }
 
@@ -179,6 +183,78 @@ export async function main(): Promise<void> {
           stats: checkpoint.stats,
         }));
       }
+      break;
+    }
+    case 'chart': {
+      const cfg = loadConfig(process.env, process.cwd());
+      let runIds = parsed.runIds;
+      
+      if (!runIds || runIds.length === 0) {
+        // Find all run directories with events.jsonl containing at least 5 mutant_planted events
+        const runsDir = cfg.runsDir;
+        let entries;
+        try {
+          entries = await fs.readdir(runsDir, { withFileTypes: true });
+        } catch {
+          console.error('No runs directory found');
+          process.exit(1);
+        }
+        
+        const validRuns: { runId: string; firstEventTs: string }[] = [];
+        for (const entry of entries) {
+          if (!entry.isDirectory()) continue;
+          const eventsPath = join(runsDir, entry.name, 'events.jsonl');
+          try {
+            const content = await fs.readFile(eventsPath, 'utf8');
+            const lines = content.trim().split('\n').filter(l => l.trim());
+            let plantedCount = 0;
+            let firstEventTs: string | null = null;
+            for (const line of lines) {
+              try {
+                const event = JSON.parse(line);
+                if (!firstEventTs) firstEventTs = event.ts;
+                if (event.type === 'mutant_planted') plantedCount++;
+              } catch {
+                // skip invalid lines
+              }
+            }
+            if (plantedCount >= 5 && firstEventTs) {
+              validRuns.push({ runId: entry.name, firstEventTs });
+            }
+          } catch {
+            // skip unreadable directories
+          }
+        }
+        
+        validRuns.sort((a, b) => a.runId.localeCompare(b.runId));
+        runIds = validRuns.map(r => r.runId);
+      }
+      
+      if (!runIds || runIds.length === 0) {
+        console.error('No valid runs found for chart');
+        process.exit(1);
+      }
+      
+      const nights = [];
+      for (const runId of runIds) {
+        const runLog = new RunLog(cfg.runsDir, runId);
+        const events = await runLog.readAll();
+        
+        // Get date from first event
+        let label = runId;
+        if (events.length > 0) {
+          const date = new Date(events[0].ts).toISOString().split('T')[0];
+          const nightNum = runIds.indexOf(runId) + 1;
+          label = `Night ${nightNum} (${date})`;
+        }
+        
+        nights.push(buildSeries(label, events));
+      }
+      
+      const svg = renderSvg(nights);
+      const outputPath = join(cfg.runsDir, 'learning-curve.svg');
+      await fs.writeFile(outputPath, svg, 'utf8');
+      console.log(outputPath);
       break;
     }
   }

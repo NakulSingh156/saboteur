@@ -13,7 +13,8 @@
     "prepack": "npm run check:scaffold",
     "night": "tsx src/cli.ts night",
     "report": "tsx src/cli.ts report",
-    "status": "tsx src/cli.ts status"
+    "status": "tsx src/cli.ts status",
+    "chart": "tsx src/cli.ts chart"
   },
   "dependencies": {
     "@future-agi/omega-core": "1.4.2"

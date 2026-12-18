@@ -300,5 +300,21 @@ SIGINT/SIGTERM set `stopSignal.stopped = true` (finish the current phase, save, 
 `tsx src/cli.ts report [runId]` rewrites the morning report. `tsx src/cli.ts status` prints the checkpoint.
 
 ## package.json scripts
-`night`, `report`, `status`, `test` (`vitest run --coverage`), `typecheck` (`tsc --noEmit`).
+`night`, `report`, `status`, `chart`, `test` (`vitest run --coverage`), `typecheck` (`tsc --noEmit`).
+
+### chart.ts
+```ts
+export interface NightSeries {
+  label: string;
+  points: { hours: number; planted: number; killed: number; proved: number }[];
+  totals: { planted: number; killed: number; survived: number; proved: number; prs: number }
+}
+export function buildSeries(label: string, events: RunEvent[]): NightSeries;
+export function renderSvg(nights: NightSeries[]): string;
+```
+- `buildSeries` computes hours since first event, one point per planted/killed/proved event with cumulative counts, first point at hours=0.
+- `renderSvg` produces a 900x420 SVG with white background, left panel showing proved vs hours step lines per night with legend, right panel showing kill rate bars with percentages and caption "kill rate = existing tests caught the bug". Colors: older nights #9ca3af, newest #2563eb; text #111827; font-family system-ui, sans-serif. Escapes &, <, > in labels.
+
+### cli.ts
+New command `chart [runId...]`. With no ids, uses every directory in `cfg.runsDir` with an events.jsonl containing at least 5 mutant_planted events, sorted by name. Labels each night "Night N (YYYY-MM-DD)" using date of first event. Writes `runs/learning-curve.svg` and prints its path.
 Add devDependencies `vitest` and `@vitest/coverage-v8`; coverage reporter `lcov` into `coverage/` for SonarQube.

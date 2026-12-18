@@ -1,0 +1,59 @@
+<svg width="900" height="420" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, sans-serif">
+  <rect width="900" height="420" fill="white"/>
+  <text x="450" y="20" text-anchor="middle" font-size="18" fill="#111827">Saboteur learning curve</text>
+  <line x1="40" y1="40" x2="40" y2="380" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="40" y="398" text-anchor="middle" font-size="10" fill="#6b7280">0</text>
+  <line x1="108.57142857142857" y1="40" x2="108.57142857142857" y2="380" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="108.57142857142857" y="398" text-anchor="middle" font-size="10" fill="#6b7280">1</text>
+  <line x1="177.14285714285714" y1="40" x2="177.14285714285714" y2="380" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="177.14285714285714" y="398" text-anchor="middle" font-size="10" fill="#6b7280">2</text>
+  <line x1="245.7142857142857" y1="40" x2="245.7142857142857" y2="380" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="245.7142857142857" y="398" text-anchor="middle" font-size="10" fill="#6b7280">3</text>
+  <line x1="314.2857142857143" y1="40" x2="314.2857142857143" y2="380" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="314.2857142857143" y="398" text-anchor="middle" font-size="10" fill="#6b7280">4</text>
+  <line x1="382.8571428571429" y1="40" x2="382.8571428571429" y2="380" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="382.8571428571429" y="398" text-anchor="middle" font-size="10" fill="#6b7280">5</text>
+  <line x1="451.4285714285714" y1="40" x2="451.4285714285714" y2="380" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="451.4285714285714" y="398" text-anchor="middle" font-size="10" fill="#6b7280">6</text>
+  <line x1="520" y1="40" x2="520" y2="380" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="520" y="398" text-anchor="middle" font-size="10" fill="#6b7280">7</text>
+  <line x1="40" y1="380" x2="520" y2="380" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="32" y="384" text-anchor="end" font-size="10" fill="#6b7280">0</text>
+  <line x1="40" y1="312" x2="520" y2="312" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="32" y="316" text-anchor="end" font-size="10" fill="#6b7280">1</text>
+  <line x1="40" y1="244" x2="520" y2="244" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="32" y="248" text-anchor="end" font-size="10" fill="#6b7280">2</text>
+  <line x1="40" y1="176" x2="520" y2="176" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="32" y="180" text-anchor="end" font-size="10" fill="#6b7280">3</text>
+  <line x1="40" y1="108" x2="520" y2="108" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="32" y="112" text-anchor="end" font-size="10" fill="#6b7280">4</text>
+  <line x1="40" y1="40" x2="520" y2="40" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="32" y="44" text-anchor="end" font-size="10" fill="#6b7280">5</text>
+  <line x1="40" y1="40" x2="40" y2="380" stroke="#111827" stroke-width="1.5"/>
+  <line x1="40" y1="380" x2="520" y2="380" stroke="#111827" stroke-width="1.5"/>
+  <text x="280" y="415" text-anchor="middle" font-size="11" fill="#111827">Hours since start</text>
+  <text x="10" y="210" text-anchor="middle" font-size="11" fill="#111827" transform="rotate(-90,10,210)">Proved blind spots</text>
+  <path d="M 40 380 H 42.08609523809524 V 380 H 54.698971428571426 V 380 H 54.736019047619045 V 380 H 55.793485714285715 V 380 H 55.83342857142857 V 380 H 58.26554285714286 V 380 H 83.63613333333333 V 380 H 83.66607619047619 V 380 H 84.32801904761905 V 380 H 84.35609523809524 V 380 H 85.02601904761906 V 380 H 85.05664761904762 V 380 H 86.21062857142857 V 380 H 86.2379238095238 V 380 H 86.25588571428571 V 380 H 90.19139047619048 V 380 H 111.97639999999998 V 312 H 113.85142857142857 V 312 H 113.8892380952381 V 312 H 114.92348571428572 V 312 H 114.95529523809523 V 312 H 118.97123809523809 V 312 H 125.26672380952381 V 244 H 125.28729523809523 V 244 H 125.31516190476191 V 244 H 125.95167619047618 V 244 H 125.98051428571428 V 244 H 129.1432 V 244 H 151.24257142857144 V 176 H 171.15163809523807 V 176 H 171.1837142857143 V 176 H 174.28281904761906 V 176 H 211.94445714285715 V 176 H 211.9817904761905 V 176 H 217.6786857142857 V 176 H 225.0355238095238 V 108 H 227.93605714285712 V 108 H 254.99274285714287 V 108 H 255.0227619047619 V 108 H 255.03310476190475 V 108 H 255.05885714285714 V 108 H 263.7060380952381 V 108 H 265.2392952380952 V 40 H 279.56038095238097 V 40 H 279.5948571428571 V 40 H 279.60880000000003 V 40 H 279.63634285714284 V 40 H 302.3846095238095 V 40 H 302.42095238095243 V 40 H 382.9504952380953 V 40 H 383.0156 V 40 H 411.4890857142857 V 40 H 437.6481904761905 V 40 H 437.6837904761905 V 40 H 455.9444571428571 V 40 H 455.9860380952381 V 40" stroke="#9ca3af" stroke-width="2" fill="none"/>
+  <path d="M 40 380 H 50.89739047619048 V 380 H 116.84554285714286 V 380 H 126.43481904761906 V 312 H 126.60379047619048 V 312 H 126.64339047619048 V 312 H 136.79295238095239 V 312 H 136.84314285714288 V 312 H 151.88670476190475 V 312 H 151.9630666666667 V 312 H 166.8437904761905 V 312 H 171.0120380952381 V 244 H 188.42445714285716 V 244 H 188.4676380952381 V 244" stroke="#9ca3af" stroke-width="2" fill="none"/>
+  <path d="M 40 380 H 46.11436190476191 V 380 H 46.19441904761905 V 380 H 63.599961904761905 V 380 H 63.658609523809524 V 380 H 63.68209523809524 V 380 H 63.73209523809524 V 380 H 64.59382857142857 V 380 H 64.6403238095238 V 380 H 75.72714285714287 V 380 H 75.76767619047618 V 380 H 75.78777142857143 V 380 H 89.46123809523809 V 380 H 89.50811428571429 V 380 H 92.77106666666667 V 380 H 92.80879999999999 V 380" stroke="#2563eb" stroke-width="2" fill="none"/>
+  <rect x="540" y="50" width="12" height="12" fill="#9ca3af"/>
+  <text x="558" y="60" font-size="12" fill="#111827">Night 1 (2026-12-17)</text>
+  <rect x="540" y="72" width="12" height="12" fill="#9ca3af"/>
+  <text x="558" y="82" font-size="12" fill="#111827">Night 2 (2026-12-18)</text>
+  <rect x="540" y="94" width="12" height="12" fill="#2563eb"/>
+  <text x="558" y="104" font-size="12" fill="#111827">Night 3 (2026-12-18)</text>
+  <text x="580" y="70" font-size="12" fill="#111827" font-weight="600">Kill rate per night</text>
+  <rect x="580" y="80" width="180" height="28" fill="#e5e7eb" rx="4"/>
+  <rect x="580" y="80" width="116.12903225806451" height="28" fill="#9ca3af" rx="4"/>
+  <text x="572" y="98" text-anchor="end" font-size="11" fill="#111827">Night 1 (2026-12-17)</text>
+  <text x="704.1290322580645" y="98" font-size="11" fill="#111827">64.5%</text>
+  <rect x="580" y="120" width="180" height="28" fill="#e5e7eb" rx="4"/>
+  <rect x="580" y="120" width="102.85714285714285" height="28" fill="#9ca3af" rx="4"/>
+  <text x="572" y="138" text-anchor="end" font-size="11" fill="#111827">Night 2 (2026-12-18)</text>
+  <text x="690.8571428571429" y="138" font-size="11" fill="#111827">57.1%</text>
+  <rect x="580" y="160" width="180" height="28" fill="#e5e7eb" rx="4"/>
+  <rect x="580" y="160" width="157.5" height="28" fill="#2563eb" rx="4"/>
+  <text x="572" y="178" text-anchor="end" font-size="11" fill="#111827">Night 3 (2026-12-18)</text>
+  <text x="745.5" y="178" font-size="11" fill="#111827">87.5%</text>
+  <text x="580" y="220" font-size="11" fill="#6b7280">kill rate = existing tests caught the bug</text>
+</svg>
