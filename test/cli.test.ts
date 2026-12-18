@@ -65,6 +65,34 @@ describe('parseCommand', () => {
   it('throws on empty argv', () => {
     expect(() => parseCommand([])).toThrow('No command provided');
   });
+
+  it('parses chart command with runIds', () => {
+    const result = parseCommand(['chart', 'run1', 'run2']);
+    expect(result).toEqual({ cmd: 'chart', runIds: ['run1', 'run2'], labelOverrides: new Map() });
+  });
+
+  it('parses chart command with label overrides', () => {
+    const result = parseCommand(['chart', 'run1=Custom Label', 'run2']);
+    expect(result.cmd).toBe('chart');
+    expect(result.runIds).toEqual(['run1', 'run2']);
+    expect(result.labelOverrides?.get('run1')).toBe('Custom Label');
+    expect(result.labelOverrides?.has('run2')).toBe(false);
+  });
+
+  it('parses chart command with multiple label overrides', () => {
+    const result = parseCommand(['chart', 'run1=Label One', 'run2=Label Two']);
+    expect(result.cmd).toBe('chart');
+    expect(result.runIds).toEqual(['run1', 'run2']);
+    expect(result.labelOverrides?.get('run1')).toBe('Label One');
+    expect(result.labelOverrides?.get('run2')).toBe('Label Two');
+  });
+
+  it('plain runId keeps default (no override)', () => {
+    const result = parseCommand(['chart', 'run1', 'run2=Override']);
+    expect(result.runIds).toEqual(['run1', 'run2']);
+    expect(result.labelOverrides?.has('run1')).toBe(false);
+    expect(result.labelOverrides?.get('run2')).toBe('Override');
+  });
 });
 
 describe('listSrcFiles', () => {

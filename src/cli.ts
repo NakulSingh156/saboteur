@@ -9,7 +9,7 @@ import { Git } from './git.js';
 import { Sonar } from './sonar.js';
 import { CheckpointStore, freshCheckpoint } from './checkpoint.js';
 import { MemoryStore } from './memory.js';
-import { RunLog, newRunId } from './runlog.js';
+import { RunLog, newRunId, RunEvent } from './runlog.js';
 import { buildSeries, renderSvg } from './chart.js';
 import { LoopDeps } from './loop.js';
 import { createOmegaTirionRunner } from './tirion.js';
@@ -19,11 +19,12 @@ export interface ParsedCommand {
   cmd: 'night' | 'report' | 'status' | 'chart';
   runId?: string;
   runIds?: string[];
+  labelOverrides?: Map<string, string>;
 }
 
 export function parseCommand(argv: string[]): ParsedCommand {
   if (argv.length === 0) {
-    throw new Error('No command provided. Usage: night | report [runId] | status | chart [runId...]');
+    throw new Error('No command provided. Usage: night | report [runId] | status | chart [runId...] [runId=label...]');
   }
 
   const cmd = argv[0];
@@ -43,10 +44,25 @@ export function parseCommand(argv: string[]): ParsedCommand {
         throw new Error('status command does not accept arguments');
       }
       return { cmd: 'status' };
-    case 'chart':
-      return { cmd: 'chart', runIds: argv.slice(1) };
+    case 'chart': {
+      const args = argv.slice(1);
+      const runIds: string[] = [];
+      const labelOverrides = new Map<string, string>();
+      for (const arg of args) {
+        const eqIndex = arg.indexOf('=');
+        if (eqIndex > 0) {
+          const runId = arg.slice(0, eqIndex);
+          const label = arg.slice(eqIndex + 1);
+          runIds.push(runId);
+          labelOverrides.set(runId, label);
+        } else {
+          runIds.push(arg);
+        }
+      }
+      return { cmd: 'chart', runIds, labelOverrides };
+    }
     default:
-      throw new Error(`Unknown command: ${cmd}. Usage: night | report [runId] | status | chart [runId...]`);
+      throw new Error(`Unknown command: ${cmd}. Usage: night | report [runId] | status | chart [runId...] [runId=label...]`);
   }
 }
 
@@ -188,6 +204,7 @@ export async function main(): Promise<void> {
     case 'chart': {
       const cfg = loadConfig(process.env, process.cwd());
       let runIds = parsed.runIds;
+      const labelOverrides = parsed.labelOverrides ?? new Map<string, string>();
       
       if (!runIds || runIds.length === 0) {
         // Find all run directories with events.jsonl containing at least 5 mutant_planted events
@@ -235,17 +252,38 @@ export async function main(): Promise<void> {
         process.exit(1);
       }
       
-      const nights = [];
+      // Pre-load events to get first event times for default labels
+      const runEvents = new Map<string, ReturnType<typeof RunLog.prototype.readAll>>();
       for (const runId of runIds) {
         const runLog = new RunLog(cfg.runsDir, runId);
-        const events = await runLog.readAll();
+        runEvents.set(runId, runLog.readAll());
+      }
+      const eventsMap = new Map<string, RunEvent[]>();
+      for (const [runId, promise] of runEvents) {
+        eventsMap.set(runId, await promise);
+      }
+      
+      const nights = [];
+      for (let i = 0; i < runIds.length; i++) {
+        const runId = runIds[i];
+        const events = eventsMap.get(runId) ?? [];
         
-        // Get date from first event
+        // Default label: "Run N · D Mon HH:MM" using first event time in LOCAL time
         let label = runId;
         if (events.length > 0) {
-          const date = new Date(events[0].ts).toISOString().split('T')[0];
-          const nightNum = runIds.indexOf(runId) + 1;
-          label = `Night ${nightNum} (${date})`;
+          const firstEvent = events[0];
+          const date = new Date(firstEvent.ts);
+          const day = date.getDate();
+          const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+          const month = monthNames[date.getMonth()];
+          const hours = String(date.getHours()).padStart(2, '0');
+          const minutes = String(date.getMinutes()).padStart(2, '0');
+          label = `Run ${i + 1} · ${day} ${month} ${hours}:${minutes}`;
+        }
+        
+        // Override if provided
+        if (labelOverrides.has(runId)) {
+          label = labelOverrides.get(runId)!;
         }
         
         nights.push(buildSeries(label, events));
