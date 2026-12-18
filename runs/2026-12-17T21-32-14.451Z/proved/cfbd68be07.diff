@@ -1,0 +1,13 @@
+diff --git a/src/url.ts b/src/url.ts
+index 2cf9ffd..26c2a55 100644
+--- a/src/url.ts
++++ b/src/url.ts
+@@ -63,7 +63,7 @@ export class $URL implements URL {
+ 
+   get search(): string {
+     const q = stringifyQuery(this.query);
+-    return q.length > 0 ? "?" + q : "";
++    return q.length > 1 ? "?" + q : "";
+   }
+ 
+   get searchParams(): URLSearchParams {

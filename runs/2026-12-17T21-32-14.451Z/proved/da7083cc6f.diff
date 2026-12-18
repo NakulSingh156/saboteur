@@ -1,0 +1,13 @@
+diff --git a/src/parse.ts b/src/parse.ts
+index b2a2e7e..68f0071 100644
+--- a/src/parse.ts
++++ b/src/parse.ts
+@@ -194,7 +194,7 @@ export function stringifyParsedURL(parsed: Partial<ParsedURL>): string {
+   return proto + auth + host + pathname + search + hash;
+ }
+ 
+-const FILENAME_STRICT_REGEX = /\/([^/]+\.[^/]+)$/;
++const FILENAME_STRICT_REGEX = /\/([^/.][^/]+\.[^/]+)$/;
+ const FILENAME_REGEX = /\/([^/]+)$/;
+ 
+ /**
