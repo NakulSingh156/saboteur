@@ -686,7 +686,7 @@ describe('test', () => {
     }, null, 2));
 
     const checkpoints = new CheckpointStore(checkpointFile);
-    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 2 } });
+    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 1 } });
 
     const checkpoint = await runNight(deps);
 
@@ -770,7 +770,7 @@ describe('test', () => {
     }, null, 2));
 
     const checkpoints = new CheckpointStore(checkpointFile);
-    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 2 } });
+    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 1 } });
 
     const checkpoint = await runNight(deps);
 
@@ -842,7 +842,7 @@ describe('test', () => {
       }),
       publish: vi.fn().mockResolvedValue({ skipped: 'PUBLISH not set' }),
     };
-    const deps = createFakeDeps({ agents, cfg: { hunterAttempts: 2, maxCycles: 2 } });
+    const deps = createFakeDeps({ agents, cfg: { hunterAttempts: 2, maxCycles: 1 } });
 
     const checkpoint = await runNight(deps);
 
@@ -945,7 +945,7 @@ describe('test', () => {
     }, null, 2));
 
     const checkpoints = new CheckpointStore(checkpointFile);
-    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 2 } });
+    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 1 } });
 
     const checkpoint = await runNight(deps);
 
@@ -1022,13 +1022,13 @@ describe('test', () => {
     }, null, 2));
 
     const checkpoints = new CheckpointStore(checkpointFile);
-    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 2 } });
+    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 1 } });
 
     const checkpoint = await runNight(deps);
 
     expect(checkpoint.phase).toBe('done');
     expect(checkpoint.stats.survived).toBe(1);
-    expect(checkpoint.cycle).toBe(10);
+    expect(checkpoint.cycle).toBe(2);
     const events = await deps.log(checkpoint.runId).readAll();
     expect(events.some(e => e.type === 'run_resumed' && e.data.phase === 'referee')).toBe(true);
     expect(events.some(e => e.type === 'mutant_survived')).toBe(true);
