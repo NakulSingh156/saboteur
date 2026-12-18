@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { publish, prBody } from '../../src/agents/publisher.js';
+import { publish, prBody, shortTitle } from '../../src/agents/publisher.js';
 import { Mutant } from '../../src/agents/saboteur.js';
 import { Proof } from '../../src/agents/prover.js';
 
@@ -44,7 +44,7 @@ describe('publisher', () => {
   });
 
   it('prBody formats correctly with proof table and diff', () => {
-    const body = prBody(mockMutant, mockProof, 'run-123');
+    const body = prBody(mockMutant, mockProof, 'run-123', 'test/foo.test.ts');
     expect(body).toContain('Saboteur mutant abc123');
     expect(body).toContain('test mutant');
     expect(body).toContain('run-123');
@@ -57,6 +57,34 @@ describe('publisher', () => {
     expect(body).toContain('Opened by Saboteur');
   });
 
+  it('prBody includes test path under ## Test and source file after Covers:', () => {
+    const body = prBody(mockMutant, mockProof, 'run-123', 'test/foo.test.ts');
+    expect(body).toContain('## Test');
+    expect(body).toContain('`test/foo.test.ts`');
+    expect(body).toContain('Covers: `src/foo.ts`');
+  });
+
+  it('shortTitle keeps short text unchanged', () => {
+    expect(shortTitle('hello world', 50)).toBe('hello world');
+  });
+
+  it('shortTitle cuts long text at a word boundary with ellipsis and length <= max+1', () => {
+    const result = shortTitle('This is a very long description that exceeds the maximum length', 30);
+    expect(result.length).toBeLessThanOrEqual(31); // max + 1 for ellipsis
+    expect(result).toMatch(/…$/);
+    expect(result).not.toMatch(/\s$/); // never ends with space
+  });
+
+  it('shortTitle uses only the first sentence', () => {
+    const result = shortTitle('First sentence. Second sentence.', 50);
+    expect(result).toBe('First sentence.');
+  });
+
+  it('shortTitle never ends in a space', () => {
+    expect(shortTitle('hello', 50)).not.toMatch(/\s$/);
+    expect(shortTitle('hello world this is very long text that needs truncation', 10)).not.toMatch(/\s$/);
+  });
+
   it('publish creates branch, commits, pushes and creates PR with correct args', async () => {
     execMock
       .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 }) // git remote get-url origin
@@ -67,7 +95,7 @@ describe('publisher', () => {
       .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo/pull/1\n', stderr: '', timedOut: false, durationMs: 0 }); // gh pr create
 
     const result = await publish(deps, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
-    
+
     expect(result.url).toBe('https://github.com/owner/repo/pull/1');
     expect(execMock).toHaveBeenCalledTimes(6);
     expect(execMock).toHaveBeenNthCalledWith(1, 'git', ['remote', 'get-url', 'origin'], { cwd: '/main-wt' });
@@ -88,7 +116,7 @@ describe('publisher', () => {
       .mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'gh error message', timedOut: false, durationMs: 0 });
 
     const result = await publish(deps, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
-    
+
     expect(result.skipped).toContain('gh pr create failed: gh error message');
   });
 
