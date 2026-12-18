@@ -15,6 +15,8 @@ Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hack
 | SonarQube Cloud | [NakulSingh156_saboteur](https://sonarcloud.io/project/overview?id=NakulSingh156_saboteur) · [NakulSingh156_ufo](https://sonarcloud.io/project/overview?id=NakulSingh156_ufo) |
 | Overnight logs | [`runs/`](runs/) (one folder per night, `events.jsonl` + `morning-report.md` + proven tests) |
 
+![Saboteur learning curve: proven blind spots over the hours of each run, and the kill rate per run](runs/learning-curve.svg)
+
 ## The crew
 
 ```mermaid
@@ -44,7 +46,8 @@ flowchart LR
 ### Built to be left running
 
 - **Crash-safe.** After every phase (scout → sabotage → referee → hunt → prove → publish) the loop writes an atomic checkpoint. Kill the process and start it again: it logs `run_resumed` and carries on with the same mutant in the same phase.
-- **Bounded.** It stops at `MAX_CYCLES`, `MAX_HOURS` or `MAX_RUN_USD`, after 5 errors in a row, or on Ctrl+C.
+- **Bounded.** It stops at `MAX_CYCLES`, `MAX_HOURS` or `MAX_RUN_USD`, after 5 errors in a row, or on Ctrl+C. `MAX_HOURS` counts from the run's original start, so restarts don't reset the clock. After 3 provider failures in a row it backs off for 5 minutes.
+- **Sandboxed.** Tirion only works in git worktrees under `state/wt`. After every agent call the real target repo is checked: a stray test file is removed and logged as `sandbox_escape`, and any other write stops the run.
 - **Model fallback.** Each agent has a chain of models. If a provider is busy or out of quota, the next one is tried.
 - **Learns.** `state/memory.json` remembers which files and kinds of bugs survive, so later nights aim at the weakest spots. Dead resurrection commits are skipped.
 - **Readable log.** Every event goes to `runs/<runId>/events.jsonl` and becomes a morning report.
@@ -59,6 +62,11 @@ From the first overnight run, [`runs/2026-12-17T21-32-14.451Z`](runs/2026-12-17T
   - A one-character query string would be dropped from `$URL.search`.
   - Dotfiles such as `/path/.env` would stop being recognised as file names in strict mode.
 - Proven tests and their bugs are kept in `runs/<runId>/proved/`. PRs on the target: [NakulSingh156/ufo/pulls](https://github.com/NakulSingh156/ufo/pulls).
+
+Live PR check, [`runs/2026-12-18T12-03-17.871Z`](runs/2026-12-18T12-03-17.871Z/morning-report.md) (2 h, publishing on): 7 bugs planted, 4 killed, 2 proved, and the crew opened both PRs on its own. Every check on them passes (CI, lint, SonarQube):
+
+- [NakulSingh156/ufo#1](https://github.com/NakulSingh156/ufo/pull/1): `toASCII` mis-encodes characters whose leading surrogate is exactly `0xDBFF` (`src/punycode.ts`).
+- [NakulSingh156/ufo#2](https://github.com/NakulSingh156/ufo/pull/2): a one-character query string disappears from `$URL.search` (`src/url.ts`).
 
 Known issues are tracked in [Issues](https://github.com/NakulSingh156/saboteur/issues).
 
@@ -76,6 +84,7 @@ cp .env.example .env   # then set TARGET_REPO to the absolute path of ../ufo
 npm run night          # start (or resume) a night
 npm run status         # where the current run is
 npm run report <runId> # rebuild a morning report
+npm run chart          # rebuild runs/learning-curve.svg (optional: <runId>="Label" ...)
 ```
 
 Main settings (all in `.env`; see [`.env.example`](.env.example) for the full list):
