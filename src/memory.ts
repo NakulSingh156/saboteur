@@ -15,6 +15,7 @@ export interface Memory {
     outcome: 'killed' | 'survived' | 'proved' | 'parked';
     at: string;
   }[];
+  deadCommits?: string[];
 }
 
 import { promises as fs } from 'node:fs';
@@ -30,10 +31,15 @@ export class MemoryStore {
   async load(): Promise<Memory> {
     try {
       const content = await fs.readFile(this.file, 'utf8');
-      return JSON.parse(content) as Memory;
+      const parsed = JSON.parse(content) as Memory;
+      // Backward compatibility: deadCommits may not exist in old files
+      if (!parsed.deadCommits) {
+        parsed.deadCommits = [];
+      }
+      return parsed;
     } catch (e: unknown) {
       if (errnoCode(e) === 'ENOENT') {
-        return { version: 1, files: {}, patterns: [] };
+        return { version: 1, files: {}, patterns: [], deadCommits: [] };
       }
       throw new Error(`Failed to load memory from ${this.file}: ${e instanceof Error ? e.message : String(e)}`);
     }

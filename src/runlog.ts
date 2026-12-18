@@ -19,7 +19,8 @@ export type EventType =
   | 'time_stop'
   | 'cycle_error'
   | 'run_finished'
-  | 'gate_status';
+  | 'gate_status'
+  | 'backoff';
 
 export interface RunEvent {
   ts: string;

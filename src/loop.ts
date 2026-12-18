@@ -57,6 +57,7 @@ export interface LoopDeps {
   log: (runId: string) => RunLog;
   listSrcFiles: () => Promise<{ file: string; lines: number }[]>;
   stopSignal: { stopped: boolean };
+  sleep?: (ms: number) => Promise<void>;
   agents?: Partial<AgentDeps>;
 }
 
@@ -108,6 +109,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
   const ledger = new Ledger(cfg.maxRunUsd, checkpoint.spentUsd);
   const usedCommits = new Set<string>();
   let consecutiveErrors = 0;
+  let consecutiveTirionFailures = 0;
   const startTime = Date.now();
 
   // Inner function: hunt -> prove -> publish -> memory/stats
@@ -249,7 +251,10 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
       break;
     }
 
-    const elapsedHours = (Date.now() - startTime) / (1000 * 60 * 60);
+    // Measure elapsed hours from checkpoint.startedAt (persists across restarts)
+    const startedAt = new Date(checkpoint.startedAt).getTime();
+    const nowMs = clock().getTime();
+    const elapsedHours = (nowMs - startedAt) / (1000 * 60 * 60);
     if (checkpoint.cycle > cfg.maxCycles) {
       await runLog.append(checkpoint.cycle, 'budget_stop', { reason: 'max_cycles', spentUsd: ledger.spent });
       break;
@@ -374,12 +379,33 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         ledger.add(mutantResult.costUsd);
         checkpoint.spentUsd = ledger.spent;
         await runLog.append(cycleNum, 'mutant_rejected', { reason: mutantResult.rejected, costUsd: mutantResult.costUsd, spentUsd: ledger.spent });
+        
+        // Track consecutive Tirion failures for backoff
+        if (mutantResult.rejected.startsWith('tirion failed')) {
+          consecutiveTirionFailures++;
+          if (consecutiveTirionFailures >= 3) {
+            await runLog.append(cycleNum, 'backoff', { reason: '3 consecutive tirion failures', sleptMs: 300000 });
+            const sleepFn = deps.sleep ?? ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)));
+            await sleepFn(300000);
+          }
+        } else {
+          consecutiveTirionFailures = 0;
+        }
+        
+        // Save memory if resurrection added to deadCommits
+        if (target.kind === 'resurrection' && mutantResult.rejected.includes('resurrection')) {
+          await memoryStore.save(memory);
+        }
+        
         await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
         checkpoint.current = undefined;
         checkpoint.cycle++;
         await checkpoints.save(checkpoint);
         continue;
       }
+      
+      // Reset consecutive Tirion failures on successful mutant planting
+      consecutiveTirionFailures = 0;
 
       const mutant = mutantResult;
       ledger.add(mutant.costUsd);

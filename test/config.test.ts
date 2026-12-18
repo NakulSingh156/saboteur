@@ -11,7 +11,6 @@ describe('loadConfig', () => {
       'nvidia:nvidia/nemotron-3-ultra-550b-a55b',
       'nvidia:minimaxai/minimax-m3.1-flash',
       'google:gemini-3.1-flash-lite',
-      'ollama:qwen2.5:7b',
     ]);
     expect(cfg.models.hunter).toEqual([
       'nvidia:nvidia/nemotron-3-ultra-550b-a55b',

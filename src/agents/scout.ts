@@ -36,6 +36,7 @@ export async function scout(deps: {
     const fixes = await deps.git.fixCommits(deps.cfg.targetSrcGlob, 100);
     for (const fix of fixes) {
       if (deps.usedCommits.has(fix.sha)) continue;
+      if (deps.memory.deadCommits?.includes(fix.sha)) continue;
       const patch = await deps.git.showPatch(fix.sha, deps.cfg.targetSrcGlob);
       const { files } = parseUnifiedDiff(patch);
       if (files.length === 1 && filePaths.includes(files[0])) {
