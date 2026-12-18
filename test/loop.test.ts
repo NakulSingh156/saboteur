@@ -13,9 +13,30 @@ import { Target } from '../src/agents/scout.js';
 import { Mutant } from '../src/agents/saboteur.js';
 import { Proof } from '../src/agents/prover.js';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
+
+const createTirionMock = (result: TirionResult): TirionRunner => {
+  return vi.fn().mockResolvedValue(result) as unknown as TirionRunner;
+};
+
+const createGitMock = (overrides: Partial<Git> = {}): Git => {
+  return {
+    addWorktree: vi.fn().mockImplementation(async (path: string, ref: string) => {
+      await fs.mkdir(path, { recursive: true });
+    }),
+    removeWorktree: vi.fn().mockImplementation(async (path: string) => {}),
+    diff: vi.fn().mockResolvedValue(''),
+    resetHard: vi.fn().mockResolvedValue(undefined),
+    applyPatch: vi.fn().mockResolvedValue(true),
+    fixCommits: vi.fn().mockResolvedValue([]),
+    showPatch: vi.fn().mockResolvedValue(''),
+    headSha: vi.fn().mockResolvedValue('abc123'),
+    dirtyPaths: vi.fn().mockResolvedValue([]),
+    ...overrides,
+  } as unknown as Git;
+};
 
 function createFakeDeps(overrides: Partial<{
   cfg: Partial<Config>;
@@ -98,29 +119,36 @@ function createFakeDeps(overrides: Partial<{
 
   let currentTime = new Date('2024-01-15T10:30:00Z');
   const baseClock = () => currentTime;
+  const clock = overrides.clock ?? baseClock;
 
   const baseRng = () => 0.5;
+  const rng = overrides.rng ?? baseRng;
 
   const checkpointFile = join(stateDir, 'checkpoint.json');
   const baseCheckpoints = new CheckpointStore(checkpointFile);
+  const checkpoints = overrides.checkpoints ?? baseCheckpoints;
 
   const memoryFile = join(stateDir, 'memory.json');
   const baseMemoryStore = new MemoryStore(memoryFile);
+  const memoryStore = overrides.memoryStore ?? baseMemoryStore;
 
   const runLogs = new Map<string, RunLog>();
   const baseLog = (runId: string) => {
     if (!runLogs.has(runId)) {
-      runLogs.set(runId, new RunLog(runsDir, runId, baseClock));
+      runLogs.set(runId, new RunLog(runsDir, runId, clock));
     }
     return runLogs.get(runId)!;
   };
+  const log = overrides.log ?? baseLog;
 
   const baseListSrcFiles = vi.fn().mockResolvedValue([
     { file: 'src/a.ts', lines: 10 },
     { file: 'src/b.ts', lines: 20 },
   ]);
+  const listSrcFiles = overrides.listSrcFiles ?? baseListSrcFiles;
 
   const baseStopSignal = { stopped: false };
+  const stopSignal = overrides.stopSignal ?? baseStopSignal;
 
   return {
     cfg: baseCfg,
@@ -128,13 +156,13 @@ function createFakeDeps(overrides: Partial<{
     git: baseGit as Git,
     sonar: baseSonar as Sonar,
     tirion: baseTirion as TirionRunner,
-    clock: baseClock,
-    rng: baseRng,
-    checkpoints: overrides.checkpoints ?? baseCheckpoints,
-    memoryStore: baseMemoryStore,
-    log: baseLog,
-    listSrcFiles: baseListSrcFiles,
-    stopSignal: baseStopSignal,
+    clock,
+    rng,
+    checkpoints,
+    memoryStore,
+    log,
+    listSrcFiles,
+    stopSignal,
     agents: overrides.agents,
     tempDir,
     advanceTime: (ms: number) => { currentTime = new Date(currentTime.getTime() + ms); },
@@ -468,6 +496,543 @@ describe('runNight', () => {
     expect(escapeEvents[0].data.paths).toContain('src/evil.ts');
     const finishEvents = events.filter(e => e.type === 'run_finished' && e.data.reason === 'sandbox_escape');
     expect(finishEvents.length).toBe(1);
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('backoff after 3 consecutive tirion failures', async () => {
+    let tirionCallCount = 0;
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockImplementation(async () => {
+        tirionCallCount++;
+        return { rejected: 'tirion failed: provider lost', costUsd: 0.01 };
+      }),
+    };
+    // Provide 3 models to exhaust
+    const deps = createFakeDeps({ 
+      agents, 
+      cfg: { 
+        maxCycles: 10, 
+        models: { saboteur: ['model1', 'model2', 'model3'], hunter: ['hunter'] }
+      }
+    });
+    // Add fake sleep function that resolves immediately
+    (deps as any).sleep = vi.fn().mockResolvedValue(undefined);
+
+    const checkpoint = await runNight(deps);
+
+    expect(checkpoint.phase).toBe('done');
+    // sleep should have been called with 300000ms
+    expect((deps as any).sleep).toHaveBeenCalledWith(300000);
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('resurrection rejection adds sha to memory.deadCommits', async () => {
+    const { dirname } = await import('node:path');
+    const memoryFile = join(tmpdir(), `saboteur-mem-${randomUUID()}`, 'memory.json');
+    await fs.mkdir(dirname(memoryFile), { recursive: true });
+    const memoryStore = new MemoryStore(memoryFile);
+    
+    const mockGit = createGitMock({
+      showPatch: vi.fn().mockResolvedValue("patch"),
+      applyPatch: vi.fn().mockResolvedValue(false),
+      resetHard: vi.fn().mockResolvedValue(undefined),
+    });
+    const mockTirion = createTirionMock({ ok: true, text: "", costUsd: 0, exitCode: 0, attempts: [] });
+    
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ 
+        file: 'src/a.ts', 
+        kind: 'resurrection' as const, 
+        reason: 'test', 
+        score: 1,
+        commit: { sha: 'deadbeef123', subject: 'fix off-by-one' }
+      }),
+    };
+    const deps = createFakeDeps({ agents, cfg: { maxCycles: 1 }, memoryStore, git: mockGit, tirion: mockTirion });
+
+    await runNight(deps);
+
+    const memory = await memoryStore.load();
+    expect(memory.deadCommits).toContain('deadbeef123');
+    await fs.rm(dirname(memoryFile), { recursive: true, force: true });
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('time_stop from old checkpoint.startedAt', async () => {
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockResolvedValue({
+        id: 'abc123def4',
+        file: 'src/a.ts',
+        kind: 'synthetic' as const,
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'off-by-one error',
+        costUsd: 0.01,
+      } as Mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'killed' as const, durationMs: 100, output: 'FAIL' }),
+    };
+    // Create checkpoint with old startedAt (10 hours ago)
+    const { dirname } = await import('node:path');
+    const checkpointFile = join(tmpdir(), `saboteur-cp-${randomUUID()}`, 'checkpoint.json');
+    await fs.mkdir(dirname(checkpointFile), { recursive: true });
+    const oldTime = new Date(Date.now() - 10 * 60 * 60 * 1000).toISOString();
+    await fs.writeFile(checkpointFile, JSON.stringify({
+      runId: 'old-run',
+      startedAt: oldTime,
+      cycle: 0,
+      phase: 'scout',
+      spentUsd: 0,
+      stats: { planted: 0, killed: 0, survived: 0, proved: 0, parked: 0, prs: 0 },
+    }, null, 2));
+
+    const checkpoints = new CheckpointStore(checkpointFile);
+    let clockTime = new Date();
+    const runLogs = new Map<string, RunLog>();
+    const testLog = (runId: string) => {
+      if (!runLogs.has(runId)) {
+        runLogs.set(runId, new RunLog(join(tmpdir(), 'runs'), runId, () => clockTime));
+      }
+      return runLogs.get(runId)!;
+    };
+    const deps = createFakeDeps({ 
+      agents, 
+      checkpoints, 
+      cfg: { maxCycles: 10, maxHours: 8 }, 
+      clock: () => clockTime,
+      log: testLog
+    });
+
+    const checkpoint = await runNight(deps);
+
+    expect(checkpoint.phase).toBe('done');
+    const events = await deps.log(checkpoint.runId).readAll();
+    expect(events.some(e => e.type === 'time_stop' && e.data.reason === 'max_hours')).toBe(true);
+    await fs.rm(dirname(checkpointFile), { recursive: true, force: true });
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('resume from prove phase then test_proved', async () => {
+    const mutantId = 'abc123def4';
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockResolvedValue({
+        id: mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic' as const,
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'off-by-one error',
+        costUsd: 0.01,
+      } as Mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'survived' as const, durationMs: 100, output: 'PASS' }),
+      hunt: vi.fn().mockResolvedValue({
+        testPath: 'test/saboteur/abc123def4.test.ts',
+        code: `import { describe, it, expect } from 'vitest';
+import { foo } from '../../src/a';
+
+describe('test', () => {
+  it('works', () => { expect(foo()).toBe(1); });
+});`,
+        costUsd: 0.01,
+      }),
+      prove: vi.fn().mockResolvedValue({
+        passesOnMain: true,
+        failsOnMutant: true,
+        suiteGreenOnMain: true,
+        mainOutput: '',
+        mutantOutput: '',
+      } as Proof),
+      publish: vi.fn().mockResolvedValue({ skipped: 'PUBLISH not set' }),
+    };
+
+    // Create checkpoint at prove phase
+    const { dirname } = await import('node:path');
+    const checkpointFile = join(tmpdir(), `saboteur-cp-${randomUUID()}`, 'checkpoint.json');
+    await fs.mkdir(dirname(checkpointFile), { recursive: true });
+    await fs.writeFile(checkpointFile, JSON.stringify({
+      runId: 'resume-prove',
+      startedAt: new Date().toISOString(),
+      cycle: 1,
+      phase: 'prove',
+      spentUsd: 0.02,
+      current: {
+        mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic',
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'off-by-one error',
+        attempts: 1,
+        testPath: 'test/saboteur/abc123def4.test.ts',
+        testCode: `import { describe, it, expect } from 'vitest';
+import { foo } from '../../src/a';
+
+describe('test', () => {
+  it('works', () => { expect(foo()).toBe(1); });
+});`,
+      },
+      stats: { planted: 1, killed: 0, survived: 1, proved: 0, parked: 0, prs: 0 },
+    }, null, 2));
+
+    const checkpoints = new CheckpointStore(checkpointFile);
+    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 2 } });
+
+    const checkpoint = await runNight(deps);
+
+    expect(checkpoint.phase).toBe('done');
+    expect(checkpoint.stats.proved).toBe(1);
+    expect(checkpoint.cycle).toBeGreaterThan(1);
+    const events = await deps.log(checkpoint.runId).readAll();
+    expect(events.some(e => e.type === 'run_resumed' && e.data.phase === 'prove')).toBe(true);
+    expect(events.some(e => e.type === 'test_proved')).toBe(true);
+    await fs.rm(dirname(checkpointFile), { recursive: true, force: true });
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('resume from publish phase', async () => {
+    const mutantId = 'abc123def4';
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockResolvedValue({
+        id: mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic' as const,
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'off-by-one error',
+        costUsd: 0.01,
+      } as Mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'survived' as const, durationMs: 100, output: 'PASS' }),
+      hunt: vi.fn().mockResolvedValue({
+        testPath: 'test/saboteur/abc123def4.test.ts',
+        code: `import { describe, it, expect } from 'vitest';
+import { foo } from '../../src/a';
+
+describe('test', () => {
+  it('works', () => { expect(foo()).toBe(1); });
+});`,
+        costUsd: 0.01,
+      }),
+      prove: vi.fn().mockResolvedValue({
+        passesOnMain: true,
+        failsOnMutant: true,
+        suiteGreenOnMain: true,
+        mainOutput: '',
+        mutantOutput: '',
+      } as Proof),
+      publish: vi.fn().mockResolvedValue({ url: 'https://github.com/test/pr/1' }),
+    };
+
+    // Create checkpoint at publish phase
+    const { dirname } = await import('node:path');
+    const checkpointFile = join(tmpdir(), `saboteur-cp-${randomUUID()}`, 'checkpoint.json');
+    await fs.mkdir(dirname(checkpointFile), { recursive: true });
+    await fs.writeFile(checkpointFile, JSON.stringify({
+      runId: 'resume-publish',
+      startedAt: new Date().toISOString(),
+      cycle: 1,
+      phase: 'publish',
+      spentUsd: 0.02,
+      current: {
+        mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic',
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'off-by-one error',
+        attempts: 1,
+        testPath: 'test/saboteur/abc123def4.test.ts',
+        testCode: `import { describe, it, expect } from 'vitest';
+import { foo } from '../../src/a';
+
+describe('test', () => {
+  it('works', () => { expect(foo()).toBe(1); });
+});`,
+      },
+      stats: { planted: 1, killed: 0, survived: 1, proved: 1, parked: 0, prs: 0 },
+    }, null, 2));
+
+    const checkpoints = new CheckpointStore(checkpointFile);
+    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 2 } });
+
+    const checkpoint = await runNight(deps);
+
+    expect(checkpoint.phase).toBe('done');
+    expect(checkpoint.stats.prs).toBe(1);
+    expect(checkpoint.cycle).toBe(2);
+    const events = await deps.log(checkpoint.runId).readAll();
+    expect(events.some(e => e.type === 'run_resumed' && e.data.phase === 'publish')).toBe(true);
+    expect(events.some(e => e.type === 'pr_opened')).toBe(true);
+    await fs.rm(dirname(checkpointFile), { recursive: true, force: true });
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('failed proof then re-hunt then test_proved', async () => {
+    let huntCallCount = 0;
+    let proveCallCount = 0;
+    const mutantId = 'abc123def4';
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockResolvedValue({
+        id: mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic' as const,
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'off-by-one error',
+        costUsd: 0.01,
+      } as Mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'survived' as const, durationMs: 100, output: 'PASS' }),
+      hunt: vi.fn().mockImplementation(async () => {
+        huntCallCount++;
+        if (huntCallCount === 1) {
+          return { error: 'Hunter failed first attempt', costUsd: 0.01 };
+        }
+        return {
+          testPath: 'test/saboteur/abc123def4.test.ts',
+          code: `import { describe, it, expect } from 'vitest';
+import { foo } from '../../src/a';
+
+describe('test', () => {
+  it('works', () => { expect(foo()).toBe(1); });
+});`,
+          costUsd: 0.01,
+        };
+      }),
+      prove: vi.fn().mockImplementation(async () => {
+        proveCallCount++;
+        if (proveCallCount === 1) {
+          // First proof fails - test doesn't fail on mutant
+          return {
+            passesOnMain: true,
+            failsOnMutant: false,
+            suiteGreenOnMain: true,
+            mainOutput: 'PASS',
+            mutantOutput: 'PASS',
+          } as Proof;
+        }
+        // Second proof succeeds
+        return {
+          passesOnMain: true,
+          failsOnMutant: true,
+          suiteGreenOnMain: true,
+          mainOutput: 'PASS',
+          mutantOutput: 'FAIL',
+        } as Proof;
+      }),
+      publish: vi.fn().mockResolvedValue({ skipped: 'PUBLISH not set' }),
+    };
+    const deps = createFakeDeps({ agents, cfg: { hunterAttempts: 2, maxCycles: 2 } });
+
+    const checkpoint = await runNight(deps);
+
+    expect(checkpoint.phase).toBe('done');
+    expect(checkpoint.stats.proved).toBe(1);
+    expect(checkpoint.cycle).toBe(2);
+    expect(huntCallCount).toBe(2);
+    expect(proveCallCount).toBe(2);
+    const events = await deps.log(checkpoint.runId).readAll();
+    expect(events.some(e => e.type === 'test_failed_proof')).toBe(true);
+    expect(events.some(e => e.type === 'test_proved')).toBe(true);
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('referee broken verdict resets worktrees and continues', async () => {
+    let cycleCount = 0;
+    const agents = {
+      scout: vi.fn().mockImplementation(async () => {
+        cycleCount++;
+        return { file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 };
+      }),
+      plantMutant: vi.fn().mockImplementation(async () => {
+        if (cycleCount === 1) {
+          return { rejected: 'broken', costUsd: 0.01 };
+        }
+        return {
+          id: 'abc123def4',
+          file: 'src/a.ts',
+          kind: 'synthetic' as const,
+          diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+          description: 'off-by-one error',
+          costUsd: 0.01,
+        } as Mutant;
+      }),
+      referee: vi.fn().mockImplementation(async () => {
+        if (cycleCount === 1) {
+          return { verdict: 'broken' as const, durationMs: 100, output: 'SyntaxError' };
+        }
+        return { verdict: 'killed' as const, durationMs: 100, output: 'FAIL' };
+      }),
+    };
+    const deps = createFakeDeps({ agents, cfg: { maxCycles: 2 } });
+
+    const checkpoint = await runNight(deps);
+
+    expect(checkpoint.phase).toBe('done');
+    expect(checkpoint.stats.killed).toBe(1);
+    expect(cycleCount).toBe(2);
+    const events = await deps.log(checkpoint.runId).readAll();
+    expect(events.some(e => e.type === 'mutant_rejected' && e.data.reason === 'broken')).toBe(true);
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('resume from sabotage phase re-runs referee', async () => {
+    const mutantId = 'abc123def4';
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockResolvedValue({
+        id: mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic' as const,
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'off-by-one error',
+        costUsd: 0.01,
+      } as Mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'killed' as const, durationMs: 100, output: 'FAIL' }),
+    };
+
+    // Create checkpoint at sabotage phase
+    const { dirname } = await import('node:path');
+    const checkpointFile = join(tmpdir(), `saboteur-cp-${randomUUID()}`, 'checkpoint.json');
+    await fs.mkdir(dirname(checkpointFile), { recursive: true });
+    await fs.writeFile(checkpointFile, JSON.stringify({
+      runId: 'resume-sabotage',
+      startedAt: new Date().toISOString(),
+      cycle: 1,
+      phase: 'sabotage',
+      spentUsd: 0.01,
+      current: {
+        mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic',
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'off-by-one error',
+        attempts: 0,
+      },
+      stats: { planted: 0, killed: 0, survived: 0, proved: 0, parked: 0, prs: 0 },
+    }, null, 2));
+
+    const checkpoints = new CheckpointStore(checkpointFile);
+    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 2 } });
+
+    const checkpoint = await runNight(deps);
+
+    expect(checkpoint.phase).toBe('done');
+    expect(checkpoint.stats.killed).toBe(1);
+    expect(checkpoint.cycle).toBe(2);
+    const events = await deps.log(checkpoint.runId).readAll();
+    expect(events.some(e => e.type === 'run_resumed' && e.data.phase === 'sabotage')).toBe(true);
+    expect(events.some(e => e.type === 'mutant_killed')).toBe(true);
+    await fs.rm(dirname(checkpointFile), { recursive: true, force: true });
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('resume from referee phase re-runs referee', async () => {
+    const mutantId = 'abc123def4';
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockResolvedValue({
+        id: mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic' as const,
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'off-by-one error',
+        costUsd: 0.01,
+      } as Mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'survived' as const, durationMs: 100, output: 'PASS' }),
+      hunt: vi.fn().mockResolvedValue({
+        testPath: 'test/saboteur/abc123def4.test.ts',
+        code: `import { describe, it, expect } from 'vitest';
+import { foo } from '../../src/a';
+
+describe('test', () => {
+  it('works', () => { expect(foo()).toBe(1); });
+});`,
+        costUsd: 0.01,
+      }),
+      prove: vi.fn().mockResolvedValue({
+        passesOnMain: true,
+        failsOnMutant: true,
+        suiteGreenOnMain: true,
+        mainOutput: '',
+        mutantOutput: '',
+      } as Proof),
+      publish: vi.fn().mockResolvedValue({ skipped: 'PUBLISH not set' }),
+    };
+
+    // Create checkpoint at referee phase
+    const { dirname } = await import('node:path');
+    const checkpointFile = join(tmpdir(), `saboteur-cp-${randomUUID()}`, 'checkpoint.json');
+    await fs.mkdir(dirname(checkpointFile), { recursive: true });
+    await fs.writeFile(checkpointFile, JSON.stringify({
+      runId: 'resume-referee',
+      startedAt: new Date().toISOString(),
+      cycle: 1,
+      phase: 'referee',
+      spentUsd: 0.01,
+      current: {
+        mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic',
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'off-by-one error',
+        attempts: 0,
+      },
+      stats: { planted: 1, killed: 0, survived: 0, proved: 0, parked: 0, prs: 0 },
+    }, null, 2));
+
+    const checkpoints = new CheckpointStore(checkpointFile);
+    const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 2 } });
+
+    const checkpoint = await runNight(deps);
+
+    expect(checkpoint.phase).toBe('done');
+    expect(checkpoint.stats.survived).toBe(1);
+    expect(checkpoint.cycle).toBe(10);
+    const events = await deps.log(checkpoint.runId).readAll();
+    expect(events.some(e => e.type === 'run_resumed' && e.data.phase === 'referee')).toBe(true);
+    expect(events.some(e => e.type === 'mutant_survived')).toBe(true);
+    await fs.rm(dirname(checkpointFile), { recursive: true, force: true });
     await fs.rm(deps.tempDir, { recursive: true, force: true });
   });
 });

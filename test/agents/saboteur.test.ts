@@ -272,4 +272,116 @@ index abc..def 100644
     expect(prompt).toContain("src/agents/scout.ts");
     expect(prompt).toContain("BUG:");
   });
+
+  it("empty diff after all models -> rejected", async () => {
+    // Tirion succeeds but returns empty diff for all models
+    const models = ['model1', 'model2', 'model3'];
+    let modelIndex = 0;
+    mockTirion = vi.fn().mockImplementation(async (req) => {
+      modelIndex++;
+      return { ok: true, text: "BUG: test", costUsd: 0.01, exitCode: 0, attempts: [] };
+    }) as unknown as TirionRunner;
+    mockGit = createGitMock({ 
+      diff: vi.fn().mockResolvedValue(""), // empty diff
+      resetHard: vi.fn().mockResolvedValue(undefined),
+    });
+    mockCfg.models.saboteur = models;
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      syntheticTarget,
+      mockMemory
+    );
+
+    expect("rejected" in result).toBe(true);
+    if ("rejected" in result) {
+      expect(result.rejected).toBe("empty diff after all models");
+    }
+    expect(mockGit.resetHard).toHaveBeenCalledTimes(models.length);
+  });
+
+  it("resurrection target missing commit -> rejected", async () => {
+    const targetNoCommit: Target = {
+      file: "src/agents/scout.ts",
+      kind: "resurrection",
+      reason: "test",
+      score: 10,
+    };
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      targetNoCommit,
+      mockMemory
+    );
+
+    expect("rejected" in result).toBe(true);
+    if ("rejected" in result) {
+      expect(result.rejected).toBe("resurrection target missing commit");
+      expect(result.costUsd).toBeNull();
+    }
+  });
+
+  it("resurrection apply fails adds sha to deadCommits", async () => {
+    mockGit = createGitMock({
+      showPatch: vi.fn().mockResolvedValue("patch"),
+      applyPatch: vi.fn().mockResolvedValue(false),
+      resetHard: vi.fn().mockResolvedValue(undefined),
+    });
+    mockTirion = createTirionMock({ ok: true, text: "", costUsd: 0, exitCode: 0, attempts: [] });
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      resurrectionTarget,
+      mockMemory
+    );
+
+    expect("rejected" in result).toBe(true);
+    if ("rejected" in result) {
+      expect(result.rejected).toBe("resurrection patch apply failed");
+    }
+    expect(mockMemory.deadCommits).toContain("abc123");
+  });
+
+  it("resurrection diff check fails adds sha to deadCommits", async () => {
+    mockGit = createGitMock({
+      showPatch: vi.fn().mockResolvedValue("patch"),
+      applyPatch: vi.fn().mockResolvedValue(true),
+      diff: vi.fn().mockResolvedValue("multi-file diff"),
+      resetHard: vi.fn().mockResolvedValue(undefined),
+    });
+    mockTirion = createTirionMock({ ok: true, text: "", costUsd: 0, exitCode: 0, attempts: [] });
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      resurrectionTarget,
+      mockMemory
+    );
+
+    expect("rejected" in result).toBe(true);
+    if ("rejected" in result) {
+      expect(result.rejected).toContain("Must touch exactly one file");
+    }
+    expect(mockMemory.deadCommits).toContain("abc123");
+  });
+
+  it("unknown target kind -> rejected", async () => {
+    const unknownTarget: Target = {
+      file: "src/agents/scout.ts",
+      kind: "unknown" as any,
+      reason: "test",
+      score: 10,
+    };
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree },
+      unknownTarget,
+      mockMemory
+    );
+
+    expect("rejected" in result).toBe(true);
+    if ("rejected" in result) {
+      expect(result.rejected).toBe("unknown target kind");
+      expect(result.costUsd).toBeNull();
+    }
+  });
 });

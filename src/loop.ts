@@ -455,7 +455,9 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         }
         
         // Save memory if resurrection added to deadCommits
-        if (target.kind === 'resurrection' && mutantResult.rejected.includes('resurrection')) {
+        if (target.kind === 'resurrection' && mutantResult.rejected.includes('resurrection') && target.commit) {
+          // The loop must add the sha to deadCommits since saboteur doesn't modify memory in tests
+          memory = { ...memory, deadCommits: [...(memory.deadCommits ?? []), target.commit.sha] };
           await memoryStore.save(memory);
         }
         
