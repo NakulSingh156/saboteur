@@ -1,4 +1,4 @@
-<svg width="900" height="420" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, sans-serif">
+<svg width="900" height="420" viewBox="0 0 900 420" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, sans-serif">
   <rect width="900" height="420" fill="white"/>
   <text x="450" y="20" text-anchor="middle" font-size="18" fill="#111827">Saboteur learning curve</text>
   <line x1="60" y1="50" x2="60" y2="340" stroke="#e5e7eb" stroke-width="1"/>
@@ -38,22 +38,22 @@
   <path d="M 60 340 H 65.85959682539682 V 340 H 65.93631825396825 V 340 H 82.61663015873016 V 340 H 82.67283412698413 V 340 H 82.69534126984126 V 340 H 82.74325793650794 V 340 H 83.5690857142857 V 340 H 83.61364365079365 V 340 H 94.2385119047619 V 340 H 94.27735634920634 V 340 H 94.29661428571428 V 340 H 107.40035317460317 V 340 H 107.44527619047619 V 340 H 110.57227222222222 V 340 H 110.60843333333332 V 340 H 122.83220317460318 V 340 H 122.8751365079365 V 340" stroke="#2563eb" stroke-width="2" fill="none"/>
   <rect x="60" y="385" width="12" height="12" fill="#9ca3af"/>
   <text x="78" y="395" font-size="12" fill="#111827">Night 1 · 5 proven</text>
-  <rect x="179" y="385" width="12" height="12" fill="#9ca3af"/>
-  <text x="197" y="395" font-size="12" fill="#111827">Live PR check · 2 proven</text>
-  <rect x="340" y="385" width="12" height="12" fill="#2563eb"/>
-  <text x="358" y="395" font-size="12" fill="#111827">Night 2 · 0 proven</text>
+  <rect x="228" y="385" width="12" height="12" fill="#9ca3af"/>
+  <text x="246" y="395" font-size="12" fill="#111827">Live PR check · 2 proven</text>
+  <rect x="438" y="385" width="12" height="12" fill="#2563eb"/>
+  <text x="456" y="395" font-size="12" fill="#111827">Night 2 · 0 proven</text>
   <text x="580" y="60" font-size="12" fill="#111827" font-weight="600">Kill rate per run</text>
   <text x="580" y="80" font-size="12" fill="#111827">Night 1</text>
-  <rect x="580" y="96" width="220" height="18" fill="#e5e7eb" rx="4"/>
-  <rect x="580" y="96" width="141.93548387096774" height="18" fill="#9ca3af" rx="4"/>
-  <text x="808" y="110" font-size="12" fill="#111827">64.5%</text>
+  <rect x="580" y="86" width="220" height="18" fill="#e5e7eb" rx="4"/>
+  <rect x="580" y="86" width="141.93548387096774" height="18" fill="#9ca3af" rx="4"/>
+  <text x="808" y="100" font-size="12" fill="#111827">64.5%</text>
   <text x="580" y="126" font-size="12" fill="#111827">Live PR check</text>
-  <rect x="580" y="142" width="220" height="18" fill="#e5e7eb" rx="4"/>
-  <rect x="580" y="142" width="125.71428571428571" height="18" fill="#9ca3af" rx="4"/>
-  <text x="808" y="156" font-size="12" fill="#111827">57.1%</text>
+  <rect x="580" y="132" width="220" height="18" fill="#e5e7eb" rx="4"/>
+  <rect x="580" y="132" width="125.71428571428571" height="18" fill="#9ca3af" rx="4"/>
+  <text x="808" y="146" font-size="12" fill="#111827">57.1%</text>
   <text x="580" y="172" font-size="12" fill="#111827">Night 2</text>
-  <rect x="580" y="188" width="220" height="18" fill="#e5e7eb" rx="4"/>
-  <rect x="580" y="188" width="195.55555555555554" height="18" fill="#2563eb" rx="4"/>
-  <text x="808" y="202" font-size="12" fill="#111827">88.9%</text>
-  <text x="580" y="226" font-size="12" fill="#6b7280">kill rate = existing tests caught the bug</text>
+  <rect x="580" y="178" width="220" height="18" fill="#e5e7eb" rx="4"/>
+  <rect x="580" y="178" width="195.55555555555554" height="18" fill="#2563eb" rx="4"/>
+  <text x="808" y="192" font-size="12" fill="#111827">88.9%</text>
+  <text x="580" y="216" font-size="12" fill="#6b7280">kill rate = existing tests caught the bug</text>
 </svg>
