@@ -1,9 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { parseCommand, listSrcFiles, main } from '../src/cli.js';
+import { parseCommand, listSrcFiles, main, buildDeps } from '../src/cli.js';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
+import { Config } from '../src/config.js';
+import { Exec } from '../src/exec.js';
+import { Git } from '../src/git.js';
+import { Sonar } from '../src/sonar.js';
+import { TirionRunner } from '../src/tirion.js';
+import { CheckpointStore } from '../src/checkpoint.js';
+import { MemoryStore } from '../src/memory.js';
+import { RunLog } from '../src/runlog.js';
+import { LoopDeps } from '../src/loop.js';
 
 const originalArgv = process.argv;
 const originalConsoleLog = console.log;
@@ -162,5 +171,117 @@ describe('main function', () => {
       process.env = originalEnv;
       await rm(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it('runs status command with existing checkpoint', async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'cli-test-status-checkpoint-'));
+    const originalEnv = { ...process.env };
+    process.env.STATE_DIR = join(tempDir, 'state');
+    process.env.RUNS_DIR = join(tempDir, 'runs');
+    process.env.TARGET_REPO = tempDir;
+    try {
+      // Create a checkpoint file
+      const stateDir = join(tempDir, 'state');
+      await mkdir(stateDir, { recursive: true });
+      await writeFile(join(stateDir, 'checkpoint.json'), JSON.stringify({
+        runId: 'test-run-123',
+        cycle: 5,
+        phase: 'hunt',
+        spentUsd: 0.5,
+        stats: { planted: 10, killed: 5, survived: 3, proved: 2, parked: 1, prs: 0 },
+      }));
+      resetArgv(['status']);
+      await main();
+      expect(console.log).toHaveBeenCalledWith(JSON.stringify({
+        runId: 'test-run-123',
+        cycle: 5,
+        phase: 'hunt',
+        spentUsd: 0.5,
+        stats: { planted: 10, killed: 5, survived: 3, proved: 2, parked: 1, prs: 0 },
+      }));
+    } finally {
+      process.env = originalEnv;
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('runs report command with runId', async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'cli-test-report-runid-'));
+    const originalEnv = { ...process.env };
+    process.env.STATE_DIR = join(tempDir, 'state');
+    process.env.RUNS_DIR = join(tempDir, 'runs');
+    process.env.TARGET_REPO = tempDir;
+    try {
+      const runsDir = join(tempDir, 'runs', 'test-run-123');
+      await mkdir(runsDir, { recursive: true });
+      await writeFile(join(runsDir, 'events.jsonl'), JSON.stringify({ type: 'run_started', cycle: 0, data: {}, ts: new Date().toISOString() }) + '\n');
+      const stateDir = join(tempDir, 'state');
+      await mkdir(stateDir, { recursive: true });
+      await writeFile(join(stateDir, 'memory.json'), JSON.stringify({ files: {}, blindSpots: [] }));
+      resetArgv(['report', 'test-run-123']);
+      await main();
+      expect(console.log).toHaveBeenCalledWith(join(tempDir, 'runs', 'test-run-123', 'morning-report.md'));
+    } finally {
+      process.env = originalEnv;
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  describe('buildDeps', () => {
+    it('builds deps with all components', async () => {
+      const tempDir = await mkdtemp(join(tmpdir(), 'cli-test-builddeps-'));
+      const originalEnv = { ...process.env };
+      process.env.STATE_DIR = join(tempDir, 'state');
+      process.env.RUNS_DIR = join(tempDir, 'runs');
+      process.env.TARGET_REPO = tempDir;
+      process.env.SONAR_URL = 'https://sonar.io';
+      process.env.TIRION_BIN = 'tirion';
+      process.env.TARGET_SRC_DIR = 'src';
+      process.env.TARGET_TEST_CMD = 'npx,vitest,run';
+      process.env.TARGET_BASE_BRANCH = 'main';
+      process.env.MAX_RUN_USD = '2';
+      process.env.MAX_CYCLES = '50';
+      process.env.MAX_HOURS = '8';
+      process.env.HUNTER_ATTEMPTS = '2';
+      process.env.TIRION_TIMEOUT_S = '600';
+      process.env.PUBLISH = '0';
+      try {
+        const cfg = {
+          targetRepo: tempDir,
+          targetSrcGlob: 'src',
+          targetTestCmd: ['npx', 'vitest', 'run'],
+          targetBaseBranch: 'main',
+          sonarUrl: 'https://sonar.io',
+          sonarToken: undefined,
+          models: { saboteur: ['m1'], hunter: ['m2'] },
+          maxRunUsd: 2,
+          maxCycles: 50,
+          maxHours: 8,
+          hunterAttempts: 2,
+          tirionBin: 'tirion',
+          tirionTimeoutS: 600,
+          publish: false,
+          runsDir: join(tempDir, 'runs'),
+          stateDir: join(tempDir, 'state'),
+        };
+        const stopSignal = { stopped: false };
+        const deps = await buildDeps(cfg, stopSignal);
+        expect(deps.cfg).toBeDefined();
+        expect(deps.exec).toBeDefined();
+        expect(deps.git).toBeDefined();
+        expect(deps.sonar).toBeDefined();
+        expect(deps.tirion).toBeDefined();
+        expect(deps.clock).toBeDefined();
+        expect(deps.rng).toBeDefined();
+        expect(deps.checkpoints).toBeDefined();
+        expect(deps.memoryStore).toBeDefined();
+        expect(deps.log).toBeDefined();
+        expect(deps.listSrcFiles).toBeDefined();
+        expect(deps.stopSignal).toBe(stopSignal);
+      } finally {
+        process.env = originalEnv;
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    });
   });
 });
