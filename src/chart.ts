@@ -93,7 +93,7 @@ export function renderSvg(nights: NightSeries[]): string {
   const parts: string[] = [];
 
   // SVG header
-  parts.push(`<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, sans-serif">`);
+  parts.push(`<svg width="${width}" height="${height}" viewBox="0 0 900 420" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, sans-serif">`);
 
   // White background rect
   parts.push(`  <rect width="${width}" height="${height}" fill="white"/>`);
@@ -177,7 +177,7 @@ export function renderSvg(nights: NightSeries[]): string {
     parts.push(`  <rect x="${legendX}" y="${legendY - 10}" width="12" height="12" fill="${item.color}"/>`);
     parts.push(`  <text x="${legendX + 18}" y="${legendY}" font-size="12" fill="#111827">${item.label} · ${item.proved} proven</text>`);
     // Estimate width: 7px per char at size 12
-    const textWidth = (item.label.length + String(item.proved).length + 3) * 7 + 18; // label + " · " + proved + " proven" + square
+    const textWidth = (item.label.length + String(item.proved).length + 10) * 7 + 18; // label + " · " + proved + " proven" (10 chars) + square offset
     legendX += textWidth + 24; // gap between entries
   }
 
@@ -199,7 +199,7 @@ export function renderSvg(nights: NightSeries[]): string {
       : 0;
     const barWidth = (killRate / 100) * trackWidth;
     const labelY = headingY + 20 + i * (barHeight + barGap + 20); // label above bar
-    const barY = labelY + 16; // bar below label
+    const barY = labelY + 6; // bar below label (baseline 6px above bar top)
 
     // Run label on its own line ABOVE its bar (left-aligned at x 580)
     parts.push(`  <text x="${rightPanelX}" y="${labelY}" font-size="12" fill="#111827">${escapeHtml(night.label)}</text>`);
