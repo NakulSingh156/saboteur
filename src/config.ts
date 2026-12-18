@@ -4,6 +4,7 @@ export interface Config {
   targetRepo: string;
   targetSrcGlob: string;
   targetTestCmd: string[];
+  targetFormatCmd?: string[];
   targetBaseBranch: string;
   sonarUrl: string;
   sonarProject?: string;
@@ -45,6 +46,7 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
     targetRepo,
     targetSrcGlob: env['TARGET_SRC_DIR'] || 'src',
     targetTestCmd: env['TARGET_TEST_CMD'] ? JSON.parse(env['TARGET_TEST_CMD']) : ['npx', 'vitest', 'run', '--reporter=dot'],
+    targetFormatCmd: env['TARGET_FORMAT_CMD'] ? JSON.parse(env['TARGET_FORMAT_CMD']) : undefined,
     targetBaseBranch: env['TARGET_BASE_BRANCH'] || 'main',
     sonarUrl: env['SONAR_URL'] || 'https://sonarcloud.io',
     sonarProject: env['SONAR_TARGET_PROJECT'],

@@ -20,6 +20,13 @@ describe('loadConfig', () => {
     ]);
     expect(cfg.tirionTimeoutS).toBe(420);
     expect(cfg.targetPrRepo).toBeUndefined();
+    expect(cfg.targetFormatCmd).toBeUndefined();
+  });
+
+  it('should parse TARGET_FORMAT_CMD as JSON array', () => {
+    const env = { TARGET_REPO: '/tmp/repo', TARGET_FORMAT_CMD: '["npx","prettier","--write"]' };
+    const cfg = loadConfig(env, '/cwd');
+    expect(cfg.targetFormatCmd).toEqual(['npx', 'prettier', '--write']);
   });
 
   it('should throw if TARGET_REPO is missing', () => {

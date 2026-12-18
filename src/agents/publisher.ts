@@ -7,6 +7,18 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 
+function ensureTrailingNewline(filePath: string): void {
+  if (!fs.existsSync(filePath)) return;
+  const content = fs.readFileSync(filePath, 'utf-8');
+  if (!content.endsWith('\n')) {
+    fs.writeFileSync(filePath, content + '\n');
+  } else if (content.endsWith('\n\n')) {
+    // Ensure exactly one trailing newline
+    const trimmed = content.replace(/\n+$/, '\n');
+    fs.writeFileSync(filePath, trimmed);
+  }
+}
+
 function parseOriginOwnerRepo(originUrl: string): string | null {
   // https://github.com/owner/repo.git
   // git@github.com:owner/repo.git
@@ -93,6 +105,17 @@ export async function publish(
   const checkoutResult = await deps.exec('git', ['checkout', '-b', branch], { cwd: mainWt });
   if (checkoutResult.code !== 0) {
     return { skipped: `git checkout -b failed: ${checkoutResult.stderr.slice(-300)}` };
+  }
+  
+  // Ensure test file ends with exactly one newline
+  ensureTrailingNewline(path.join(mainWt, testPath));
+  
+  // Run format command if configured
+  if (deps.cfg.targetFormatCmd) {
+    const formatResult = await deps.exec(deps.cfg.targetFormatCmd[0], deps.cfg.targetFormatCmd.slice(1).concat(testPath), { cwd: mainWt });
+    if (formatResult.code !== 0) {
+      return { skipped: `format failed: ${formatResult.stderr.slice(-300)}` };
+    }
   }
   
   // Add test file

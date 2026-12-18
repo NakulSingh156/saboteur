@@ -154,4 +154,39 @@ describe('publisher', () => {
     const result = await publish(deps, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
     expect(result.url).toBe('https://github.com/owner/repo/pull/1');
   });
+
+  it('runs format command before git add when targetFormatCmd is configured', async () => {
+    const depsWithFormat = {
+      ...deps,
+      cfg: { ...deps.cfg, targetFormatCmd: ['npx', 'prettier', '--write'] },
+    };
+    execMock
+      .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 }) // git remote get-url origin
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git checkout -b
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // npx prettier --write test/foo.test.ts
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git add
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git commit
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git push
+      .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo/pull/1\n', stderr: '', timedOut: false, durationMs: 0 }); // gh pr create
+
+    const result = await publish(depsWithFormat, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
+    expect(result.url).toBe('https://github.com/owner/repo/pull/1');
+    expect(execMock).toHaveBeenNthCalledWith(3, 'npx', ['prettier', '--write', 'test/foo.test.ts'], { cwd: '/main-wt' });
+    expect(execMock).toHaveBeenNthCalledWith(4, 'git', ['add', 'test/foo.test.ts'], { cwd: '/main-wt' });
+  });
+
+  it('skips when format command exits non-zero', async () => {
+    const depsWithFormat = {
+      ...deps,
+      cfg: { ...deps.cfg, targetFormatCmd: ['npx', 'prettier', '--write'] },
+    };
+    execMock
+      .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 }) // git remote get-url origin
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git checkout -b
+      .mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'format error details', timedOut: false, durationMs: 0 }); // npx prettier --write test/foo.test.ts
+
+    const result = await publish(depsWithFormat, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
+    expect(result.skipped).toContain('format failed: format error details');
+    expect(execMock).toHaveBeenCalledTimes(3); // Should not proceed to git add
+  });
 });

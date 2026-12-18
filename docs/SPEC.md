@@ -58,6 +58,7 @@ export interface Config {
   targetRepo: string;          // TARGET_REPO, absolute path of the local target clone (required)
   targetSrcGlob: string;       // TARGET_SRC_DIR, default "src"
   targetTestCmd: string[];     // TARGET_TEST_CMD, default ["npx","vitest","run","--reporter=dot"]
+  targetFormatCmd?: string[];  // TARGET_FORMAT_CMD, JSON array, optional
   targetBaseBranch: string;    // TARGET_BASE_BRANCH, default "main"
   sonarUrl: string;            // SONAR_URL, default "https://sonarcloud.io"
   sonarProject?: string;       // SONAR_TARGET_PROJECT, e.g. "NakulSingh156_ufo"
@@ -260,7 +261,7 @@ reverse the diff, run the full suite (must pass). Proof is valid only if all thr
 export function prBody(m: Mutant, proof: Proof, runId: string): string;  // markdown: the bug, the diff, proof table, outputs (trimmed)
 export async function publish(deps: { exec: Exec; git: Git; cfg: Config }, mainWt: string, m: Mutant, testPath: string, proof: Proof, runId: string): Promise<{ url?: string; skipped?: string }>;
 ```
-If `!cfg.publish` return `{ skipped: "PUBLISH not set" }`. Else: branch `saboteur/<mutantId>`, commit only the test file
+If `!cfg.publish` return `{ skipped: "PUBLISH not set" }`. Else: branch `saboteur/<mutantId>`, ensure test file ends with exactly one newline, run `cfg.targetFormatCmd` with test path appended if set (skip on non-zero exit), commit only the test file
 with message `test: catch <short description> (saboteur <mutantId>)`, `git push origin <branch>`,
 `gh pr create --repo <origin owner/repo> --base main --head <branch> --title ... --body-file <tmp>`.
 
