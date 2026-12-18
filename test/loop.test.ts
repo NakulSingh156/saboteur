@@ -79,6 +79,7 @@ function createFakeDeps(overrides: Partial<{
     fixCommits: vi.fn().mockResolvedValue([]),
     showPatch: vi.fn().mockResolvedValue(''),
     headSha: vi.fn().mockResolvedValue('abc123'),
+    dirtyPaths: vi.fn().mockResolvedValue([]),
     ...overrides.git,
   };
 
@@ -372,6 +373,101 @@ describe('runNight', () => {
     const errorEvents = events.filter(e => e.type === 'cycle_error');
     expect(errorEvents.length).toBe(5);
     expect(events.some(e => e.type === 'budget_stop' && e.data.reason === 'consecutive_errors')).toBe(true);
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('sandbox escape - new test/saboteur file cleaned, run continues', async () => {
+    const mutantId = 'abc123def4';
+    let callCount = 0;
+    const diffTemplate = `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`;
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockImplementation(async () => {
+        callCount++;
+        return {
+          id: mutantId + callCount,
+          file: 'src/a.ts',
+          kind: 'synthetic' as const,
+          diff: diffTemplate,
+          description: 'off-by-one error',
+          costUsd: 0.01,
+        } as Mutant;
+      }),
+      referee: vi.fn().mockResolvedValue({ verdict: 'killed' as const, durationMs: 100, output: 'FAIL' }),
+    };
+    const deps = createFakeDeps({ agents, cfg: { maxCycles: 2 } });
+    
+    // Override dirtyPaths to simulate sandbox escape on first cycle only
+    // First call (initial capture) returns [], second call (after plantMutant in cycle 0) returns escaped file
+    let callNum = 0;
+    deps.git.dirtyPaths = vi.fn().mockImplementation(async () => {
+      callNum++;
+      if (callNum === 2) { // Second call = after plantMutant in cycle 0
+        return ['test/saboteur/escaped.ts'];
+      }
+      return [];
+    });
+
+    const checkpoint = await runNight(deps);
+
+    expect(checkpoint.phase).toBe('done');
+    // maxCycles: 2 runs cycles 0,1,2 (3 cycles), so final cycle = 3
+    expect(checkpoint.cycle).toBe(3);
+    const events = await deps.log(checkpoint.runId).readAll();
+    const escapeEvents = events.filter(e => e.type === 'sandbox_escape');
+    expect(escapeEvents.length).toBe(1);
+    expect(escapeEvents[0].data.cleaned).toBe(true);
+    expect(escapeEvents[0].data.paths).toContain('test/saboteur/escaped.ts');
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('sandbox escape - new file outside test/saboteur stops the run', async () => {
+    const mutantId = 'abc123def4';
+    const diffTemplate = `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`;
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockResolvedValue({
+        id: mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic' as const,
+        diff: diffTemplate,
+        description: 'off-by-one error',
+        costUsd: 0.01,
+      } as Mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'killed' as const, durationMs: 100, output: 'FAIL' }),
+    };
+    const deps = createFakeDeps({ agents, cfg: { maxCycles: 2 } });
+    
+    // Override dirtyPaths to simulate sandbox escape with file outside test/saboteur
+    // First call (initial capture) returns [], second call (after plantMutant in cycle 0) returns evil file
+    let callNum = 0;
+    deps.git.dirtyPaths = vi.fn().mockImplementation(async () => {
+      callNum++;
+      if (callNum === 2) { // Second call = after plantMutant in cycle 0
+        return ['src/evil.ts'];
+      }
+      return [];
+    });
+
+    const checkpoint = await runNight(deps);
+
+    expect(checkpoint.phase).toBe('done');
+    // After early return from sandbox escape, checkpoint.cycle is 1 (the cycle that was running)
+    expect(checkpoint.cycle).toBe(1);
+    const events = await deps.log(checkpoint.runId).readAll();
+    const escapeEvents = events.filter(e => e.type === 'sandbox_escape');
+    expect(escapeEvents.length).toBe(1);
+    expect(escapeEvents[0].data.paths).toContain('src/evil.ts');
+    const finishEvents = events.filter(e => e.type === 'run_finished' && e.data.reason === 'sandbox_escape');
+    expect(finishEvents.length).toBe(1);
     await fs.rm(deps.tempDir, { recursive: true, force: true });
   });
 });

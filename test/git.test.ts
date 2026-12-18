@@ -213,4 +213,23 @@ describe('Git integration test', () => {
     // On some systems git worktree remove might leave the dir if it was a symlink or had untracked files
     // But usually it's gone from git's perspective.
   });
+
+  it('dirtyPaths should return untracked and modified files', async () => {
+    const git = new Git(realExec, repoPath);
+    
+    // Initially clean
+    const clean = await git.dirtyPaths();
+    expect(clean).toEqual([]);
+
+    // Add an untracked file
+    await fs.writeFile(join(repoPath, 'newfile.ts'), 'new content');
+    const withUntracked = await git.dirtyPaths();
+    expect(withUntracked).toContain('newfile.ts');
+
+    // Modify an existing file
+    await fs.writeFile(join(repoPath, 'a.ts'), 'modified content');
+    const withModified = await git.dirtyPaths();
+    expect(withModified).toContain('a.ts');
+    expect(withModified).toContain('newfile.ts');
+  });
 });

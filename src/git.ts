@@ -76,4 +76,19 @@ export class Git {
     if (res.code !== 0) throw new Error(`git show failed: ${res.stderr}`);
     return res.stdout;
   }
+
+  async dirtyPaths(repo?: string): Promise<string[]> {
+    const targetRepo = repo || this.repo;
+    const res = await this.exec('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: targetRepo });
+    if (res.code !== 0) throw new Error(`git status failed: ${res.stderr}`);
+    return res.stdout
+      .split('\n')
+      .filter((line) => line.trim())
+      .map((line) => {
+        // git status --porcelain format: XY PATH where XY are status chars (or space)
+        // PATH starts at index 3 (after XY and space)
+        // Do NOT trim the whole output first, as it would strip leading space from first line
+        return line.slice(3);
+      });
+  }
 }

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import { promises as fs } from 'node:fs';
-import { join, relative, resolve, dirname } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import process from 'node:process';
 import { Config, loadConfig } from './config.js';
 import { realExec } from './exec.js';
@@ -82,7 +82,7 @@ export async function buildDeps(cfg: Config, stopSignal: { stopped: boolean }): 
   });
   await supervisor.sweepStaleSessions('previous process died');
 
-  const sandbox = new LocalSandbox(dirname(cfg.targetRepo));
+  const sandbox = new LocalSandbox(join(cfg.stateDir, 'wt'));
 
   const tirion = createOmegaTirionRunner({
     bin: cfg.tirionBin,

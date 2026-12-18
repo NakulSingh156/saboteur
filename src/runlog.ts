@@ -20,7 +20,8 @@ export type EventType =
   | 'cycle_error'
   | 'run_finished'
   | 'gate_status'
-  | 'backoff';
+  | 'backoff'
+  | 'sandbox_escape';
 
 export interface RunEvent {
   ts: string;

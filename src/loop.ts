@@ -12,7 +12,7 @@ import { Target } from './agents/scout.js';
 import { Mutant } from './agents/saboteur.js';
 import { Proof } from './agents/prover.js';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 export interface AgentDeps {
   scout: (deps: {
@@ -112,6 +112,9 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
   let consecutiveTirionFailures = 0;
   const startTime = Date.now();
 
+  // Record initial dirty paths in target repo for sandbox escape detection
+  let initialDirtyPaths = await git.dirtyPaths(cfg.targetRepo);
+
   // Inner function: hunt -> prove -> publish -> memory/stats
   async function runHuntProvePublish(
     cp: Checkpoint,
@@ -154,6 +157,35 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         ledger.add(huntResult.costUsd);
         cp.spentUsd = ledger.spent;
         await runLog.append(cycleNum, 'hunter_attempt', { mutantId: mutant.id, attempt: a, testPath, costUsd: huntResult.costUsd, spentUsd: ledger.spent });
+
+        // Check for sandbox escape after hunter
+        const hunterDirtyPaths = await git.dirtyPaths(cfg.targetRepo);
+        const newHunterPaths = hunterDirtyPaths.filter((p) => !initialDirtyPaths.includes(p));
+        if (newHunterPaths.length > 0) {
+          const outsideTestSaboteur = newHunterPaths.filter((p) => !p.startsWith('test/saboteur/'));
+          if (outsideTestSaboteur.length > 0) {
+            await runLog.append(cycleNum, 'sandbox_escape', { paths: outsideTestSaboteur, phase: 'hunter' });
+            await runLog.append(cycleNum, 'run_finished', { reason: 'sandbox_escape', spentUsd: ledger.spent });
+            cp.phase = 'done';
+            await checkpoints.save(cp);
+            const events = await runLog.readAll();
+            const reportMd = morningReport(events, memory);
+            await writeReports(join(cfg.runsDir, runId), cfg.runsDir, reportMd);
+            return { completed: true, shouldContinue: false };
+          }
+          // Delete only new untracked files under test/saboteur/
+          for (const p of newHunterPaths) {
+            if (p.startsWith('test/saboteur/')) {
+              try {
+                await fs.unlink(join(cfg.targetRepo, p));
+              } catch {
+                // ignore
+              }
+            }
+          }
+          await runLog.append(cycleNum, 'sandbox_escape', { paths: newHunterPaths, phase: 'hunter', cleaned: true });
+        }
+
         huntSuccess = true;
         break;
       }
@@ -436,6 +468,34 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
       
       // Reset consecutive Tirion failures on successful mutant planting
       consecutiveTirionFailures = 0;
+
+      // Check for sandbox escape after saboteur
+      const saboteurDirtyPaths = await git.dirtyPaths(cfg.targetRepo);
+      const newSaboteurPaths = saboteurDirtyPaths.filter((p) => !initialDirtyPaths.includes(p));
+      if (newSaboteurPaths.length > 0) {
+        const outsideTestSaboteur = newSaboteurPaths.filter((p) => !p.startsWith('test/saboteur/'));
+        if (outsideTestSaboteur.length > 0) {
+          await runLog.append(cycleNum, 'sandbox_escape', { paths: outsideTestSaboteur, phase: 'saboteur' });
+          await runLog.append(cycleNum, 'run_finished', { reason: 'sandbox_escape', spentUsd: ledger.spent });
+          checkpoint.phase = 'done';
+          await checkpoints.save(checkpoint);
+          const events = await runLog.readAll();
+          const reportMd = morningReport(events, memory);
+          await writeReports(join(cfg.runsDir, runId), cfg.runsDir, reportMd);
+          return checkpoint;
+        }
+        // Delete only new untracked files under test/saboteur/
+        for (const p of newSaboteurPaths) {
+          if (p.startsWith('test/saboteur/')) {
+            try {
+              await fs.unlink(join(cfg.targetRepo, p));
+            } catch {
+              // ignore
+            }
+          }
+        }
+        await runLog.append(cycleNum, 'sandbox_escape', { paths: newSaboteurPaths, phase: 'saboteur', cleaned: true });
+      }
 
       const mutant = mutantResult;
       ledger.add(mutant.costUsd);
