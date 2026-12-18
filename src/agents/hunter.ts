@@ -7,7 +7,13 @@ import { checkHunterTest } from "../guards.js";
 import { readFile } from "node:fs/promises";
 
 export function hunterPrompt(m: Mutant, testPath: string, previousFailure?: string): string {
-  return `Here is a bug someone could introduce in ${m.file}:\n\n\`\`\`diff\n${m.diff}\n\`\`\`\nBUG: ${m.description}\nWrite ONE new vitest file at ${testPath} that passes on the current code and would fail if this bug were introduced. Test behaviour through the public API (import from '../../src'). No snapshots, no changes to any other file. ${previousFailure ? "Your previous test did not work: " + previousFailure : ""}`;
+  return `Here is a bug someone could introduce in ${m.file}:
+
+\`\`\`diff
+${m.diff}
+\`\`\`
+BUG: ${m.description}
+Write ONE new vitest file at ${testPath} that passes on the current code and would fail if this bug were introduced. Test behaviour through the public API (import from '../../src'). No snapshots, no changes to any other file. Do not mention the bug, mutation, mutant or saboteur in test names or comments; name tests after the behaviour they check; keep comments to a minimum. ${previousFailure ? "Your previous test did not work: " + previousFailure : ""}`;
 }
 
 export async function hunt(

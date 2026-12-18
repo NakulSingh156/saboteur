@@ -206,18 +206,48 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         } else if (publishResult.skipped) {
           await runLog.append(cycleNum, 'gate_status', { mutantId: mutant.id, skipped: publishResult.skipped });
         }
-      } else {
-        memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
-        await memoryStore.save(memory);
-        await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent, mainOutput: proof.mainOutput.slice(-1500), mutantOutput: proof.mutantOutput.slice(-1500) });
-        cp.stats.parked++;
-      }
 
-      await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
-      cp.current = undefined;
-      cp.cycle++;
-      await checkpoints.save(cp);
-      return { completed: true, shouldContinue: true };
+        await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+        cp.current = undefined;
+        cp.cycle++;
+        await checkpoints.save(cp);
+        return { completed: true, shouldContinue: true };
+      } else {
+        // Proof failed - check if we have more attempts
+        const currentAttempt = cp.current!.attempts || 1;
+        if (currentAttempt < cfg.hunterAttempts) {
+          // Build failure summary
+          let failureSummary = '';
+          if (!proof.passesOnMain) {
+            failureSummary = `Your test fails on the correct code: ${proof.mainOutput.slice(-800)}`;
+          } else {
+            failureSummary = `Your test passed on the buggy code too, so it does not catch the bug. Test output with the bug applied: ${proof.mutantOutput.slice(-800)}`;
+          }
+          
+          await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent, mainOutput: proof.mainOutput.slice(-1500), mutantOutput: proof.mutantOutput.slice(-1500) });
+          
+          // Reset worktree and retry hunt
+          await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+          if (cp.current?.diff) {
+            await applyMutantDiff(git, mutantWt, cp.current.diff);
+          }
+          
+          // Recursively call runHuntProvePublish with next attempt
+          return await runHuntProvePublish(cp, cycleNum, mutant, 'hunt', currentAttempt + 1);
+        } else {
+          // No more attempts - park
+          memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
+          await memoryStore.save(memory);
+          await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent, mainOutput: proof.mainOutput.slice(-1500), mutantOutput: proof.mutantOutput.slice(-1500) });
+          cp.stats.parked++;
+
+          await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+          cp.current = undefined;
+          cp.cycle++;
+          await checkpoints.save(cp);
+          return { completed: true, shouldContinue: true };
+        }
+      }
     }
 
     // Publish phase (resuming from publish)
