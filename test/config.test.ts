@@ -19,6 +19,7 @@ describe('loadConfig', () => {
       'google:gemini-3.1-flash-lite',
     ]);
     expect(cfg.tirionTimeoutS).toBe(420);
+    expect(cfg.targetPrRepo).toBeUndefined();
   });
 
   it('should throw if TARGET_REPO is missing', () => {
@@ -28,5 +29,30 @@ describe('loadConfig', () => {
   it('should validate positive numbers', () => {
     const env = { TARGET_REPO: '/tmp/repo', MAX_RUN_USD: '-1' };
     expect(() => loadConfig(env, '/cwd')).toThrow(ConfigError);
+  });
+
+  it('should load TARGET_PR_REPO when set', () => {
+    const env = { TARGET_REPO: '/tmp/repo', TARGET_PR_REPO: 'owner/repo' };
+    const cfg = loadConfig(env, '/cwd');
+    expect(cfg.targetPrRepo).toBe('owner/repo');
+  });
+
+  it('should throw when PUBLISH=1 but TARGET_PR_REPO is not set', () => {
+    const env = { TARGET_REPO: '/tmp/repo', PUBLISH: '1' };
+    expect(() => loadConfig(env, '/cwd')).toThrow(ConfigError);
+  });
+
+  it('should not throw when PUBLISH=0 and TARGET_PR_REPO is not set', () => {
+    const env = { TARGET_REPO: '/tmp/repo', PUBLISH: '0' };
+    const cfg = loadConfig(env, '/cwd');
+    expect(cfg.publish).toBe(false);
+    expect(cfg.targetPrRepo).toBeUndefined();
+  });
+
+  it('should not throw when PUBLISH=1 and TARGET_PR_REPO is set', () => {
+    const env = { TARGET_REPO: '/tmp/repo', PUBLISH: '1', TARGET_PR_REPO: 'owner/repo' };
+    const cfg = loadConfig(env, '/cwd');
+    expect(cfg.publish).toBe(true);
+    expect(cfg.targetPrRepo).toBe('owner/repo');
   });
 });

@@ -7,21 +7,50 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 
-export function prBody(m: Mutant, proof: Proof, runId: string): string {
-  return `
-# Saboteur mutant ${m.id}
+function parseOriginOwnerRepo(originUrl: string): string | null {
+  // https://github.com/owner/repo.git
+  // git@github.com:owner/repo.git
+  // git@github.com:owner/repo
+  const httpsMatch = originUrl.match(/https:\/\/github\.com\/([^\/]+)\/([^\/?#]+?)(?:\.git)?$/);
+  if (httpsMatch) {
+    return `${httpsMatch[1]}/${httpsMatch[2]}`;
+  }
+  const sshMatch = originUrl.match(/git@github\.com:([^\/]+)\/([^\/?#]+?)(?:\.git)?$/);
+  if (sshMatch) {
+    return `${sshMatch[1]}/${sshMatch[2]}`;
+  }
+  return null;
+}
 
-${m.description}
+export function prBody(m: Mutant, proof: Proof, runId: string): string {
+  const shortDesc = m.description.slice(0, 70);
+  const summary = m.description;
+  const passRow = proof.passesOnMain ? '✅' : '❌';
+  const failRow = proof.failsOnMutant ? '✅' : '❌';
+  const suiteRow = proof.suiteGreenOnMain ? '✅' : '❌';
+  return `# Saboteur mutant ${m.id}
+
+${summary}
 
 ## Proof
-${"No proof description"}
+
+\`\`\`diff
+${m.diff}
+\`\`\`
+
+| Check | Result |
+|-------|--------|
+| Passes on main | ${passRow} |
+| Fails with the bug | ${failRow} |
+| Full suite green on main | ${suiteRow} |
 
 ## Test
-${"No test path"}
+${m.file}
 
 ## Run
 ${runId}
-`;
+
+Opened by Saboteur, an overnight mutation-testing crew (Tirion + Omega). This PR only adds a test.`;
 }
 
 export async function publish(
@@ -36,34 +65,73 @@ export async function publish(
     return { skipped: "PUBLISH not set" };
   }
 
+  if (!deps.cfg.targetPrRepo) {
+    return { skipped: "TARGET_PR_REPO not configured" };
+  }
+
   const branch = `saboteur/${m.id}`;
   
   // Get origin
-  const origin = (await deps.exec('git', ['remote', 'get-url', 'origin'], { cwd: mainWt })).stdout.trim();
+  const originResult = await deps.exec('git', ['remote', 'get-url', 'origin'], { cwd: mainWt });
+  if (originResult.code !== 0) {
+    return { skipped: `git remote get-url origin failed: ${originResult.stderr.slice(-300)}` };
+  }
+  const origin = originResult.stdout.trim();
+  
+  // Parse owner/repo from origin
+  const originOwnerRepo = parseOriginOwnerRepo(origin);
+  if (!originOwnerRepo) {
+    return { skipped: `origin ${origin} is not a valid GitHub URL` };
+  }
+  
+  // Check if origin matches targetPrRepo
+  if (originOwnerRepo !== deps.cfg.targetPrRepo) {
+    return { skipped: `origin ${originOwnerRepo} is not TARGET_PR_REPO ${deps.cfg.targetPrRepo}` };
+  }
   
   // Create branch
-  await deps.exec('git', ['checkout', '-b', branch], { cwd: mainWt });
+  const checkoutResult = await deps.exec('git', ['checkout', '-b', branch], { cwd: mainWt });
+  if (checkoutResult.code !== 0) {
+    return { skipped: `git checkout -b failed: ${checkoutResult.stderr.slice(-300)}` };
+  }
+  
+  // Add test file
+  const addResult = await deps.exec('git', ['add', testPath], { cwd: mainWt });
+  if (addResult.code !== 0) {
+    return { skipped: `git add failed: ${addResult.stderr.slice(-300)}` };
+  }
   
   // Commit test file
-  await deps.exec('git', ['add', testPath], { cwd: mainWt });
-  await deps.exec('git', ['commit', '-m', `test: catch ${m.description} (saboteur ${m.id})`], { cwd: mainWt });
+  const shortDesc = m.description.slice(0, 60);
+  const commitMsg = `test: cover ${shortDesc} (saboteur ${m.id})`;
+  const commitResult = await deps.exec('git', ['commit', '-m', commitMsg], { cwd: mainWt });
+  if (commitResult.code !== 0) {
+    return { skipped: `git commit failed: ${commitResult.stderr.slice(-300)}` };
+  }
   
   // Push
-  await deps.exec('git', ['push', 'origin', branch], { cwd: mainWt });
+  const pushResult = await deps.exec('git', ['push', 'origin', branch], { cwd: mainWt });
+  if (pushResult.code !== 0) {
+    return { skipped: `git push failed: ${pushResult.stderr.slice(-300)}` };
+  }
   
   // PR
   const tmpBody = path.join(os.tmpdir(), `saboteur-pr-${m.id}.md`);
   fs.writeFileSync(tmpBody, prBody(m, proof, runId));
   
-  const { stdout } = await deps.exec('gh', [
+  const prResult = await deps.exec('gh', [
     'pr', 'create',
-    '--repo', origin,
+    '--repo', deps.cfg.targetPrRepo,
     '--base', 'main',
     '--head', branch,
-    '--title', `Fix: ${m.description}`,
+    '--title', `Add test: ${shortDesc}`,
     '--body-file', tmpBody
   ], { cwd: mainWt });
   
-  const url = stdout.trim().split('\n').pop();
+  if (prResult.code !== 0) {
+    return { skipped: `gh pr create failed: ${prResult.stderr.slice(-300)}` };
+  }
+  
+  const url = prResult.stdout.trim().split('\n').pop();
   return { url };
 }

@@ -16,6 +16,7 @@ export interface Config {
   tirionBin: string;
   tirionTimeoutS: number;
   publish: boolean;
+  targetPrRepo?: string;
   runsDir: string;
   stateDir: string;
 }
@@ -33,6 +34,12 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
     if (isNaN(n) || n <= 0) throw new ConfigError(`${key} must be a positive number`);
     return n;
   };
+
+  const targetPrRepo = env['TARGET_PR_REPO'];
+  const publish = env['PUBLISH'] === '1';
+  if (publish && !targetPrRepo) {
+    throw new ConfigError('TARGET_PR_REPO is required when PUBLISH is set');
+  }
 
   return {
     targetRepo,
@@ -52,7 +59,8 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
     hunterAttempts: getNum('HUNTER_ATTEMPTS', 2),
     tirionBin: env['TIRION_BIN'] || 'tirion',
     tirionTimeoutS: getNum('TIRION_TIMEOUT_S', 420),
-    publish: env['PUBLISH'] === '1',
+    publish,
+    targetPrRepo,
     runsDir: env['RUNS_DIR'] || `${cwd}/runs`,
     stateDir: env['STATE_DIR'] || `${cwd}/state`,
   };
