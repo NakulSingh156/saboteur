@@ -842,14 +842,14 @@ describe('test', () => {
       }),
       publish: vi.fn().mockResolvedValue({ skipped: 'PUBLISH not set' }),
     };
-    const deps = createFakeDeps({ agents, cfg: { hunterAttempts: 2, maxCycles: 1 } });
+    const deps = createFakeDeps({ agents, cfg: { hunterAttempts: 3, maxCycles: 1 } });
 
     const checkpoint = await runNight(deps);
 
     expect(checkpoint.phase).toBe('done');
     expect(checkpoint.stats.proved).toBe(1);
     expect(checkpoint.cycle).toBe(2);
-    expect(huntCallCount).toBe(2);
+    expect(huntCallCount).toBe(3);
     expect(proveCallCount).toBe(2);
     const events = await deps.log(checkpoint.runId).readAll();
     expect(events.some(e => e.type === 'test_failed_proof')).toBe(true);
