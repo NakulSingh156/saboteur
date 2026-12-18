@@ -1,0 +1,4 @@
+Work in this repo (a fork of unjs/ufo). Only create the two files named; touch nothing else.
+1. .github/workflows/sonar.yml: name "sonar"; on push to main and pull_request to main; one job on ubuntu-latest: actions/checkout@v4 with fetch-depth 0; `npm i -fg corepack && corepack enable`; actions/setup-node@v4 node 22 with cache "pnpm"; `pnpm install`; `pnpm vitest run --coverage --coverage.reporter=lcov --coverage.reporter=text`; then SonarSource/sonarqube-scan-action@v6 with env SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}.
+2. sonar-project.properties: sonar.organization=nakulsingh156, sonar.projectKey=NakulSingh156_ufo, sonar.host.url=https://sonarcloud.io, sonar.sources=src, sonar.tests=test, sonar.javascript.lcov.reportPaths=coverage/lcov.info.
+Then run `pnpm vitest run --coverage --coverage.reporter=lcov` locally (or npx vitest if pnpm is missing) and confirm coverage/lcov.info exists. Do not commit coverage/. Reply in one sentence.
