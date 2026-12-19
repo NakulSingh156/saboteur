@@ -1,0 +1,13 @@
+diff --git a/src/parse.ts b/src/parse.ts
+index b2a2e7e..d55fc5b 100644
+--- a/src/parse.ts
++++ b/src/parse.ts
+@@ -50,7 +50,7 @@ export interface ParsedHost {
+  */
+ export function parseURL(input = "", defaultProto?: string): ParsedURL {
+   const _specialProtoMatch = input.match(
+-    /^[\s\0]*(blob:|data:|javascript:|vbscript:)(.*)/i,
++    /^[\s\0]*(blob:|data:|javascript:|vbscript)(.*)/i,
+   );
+   if (_specialProtoMatch) {
+     const [, _proto, _pathname = ""] = _specialProtoMatch;

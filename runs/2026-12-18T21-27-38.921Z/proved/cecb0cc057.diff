@@ -1,0 +1,13 @@
+diff --git a/src/utils.ts b/src/utils.ts
+index ea98aba..c9dba2a 100644
+--- a/src/utils.ts
++++ b/src/utils.ts
+@@ -597,7 +597,7 @@ export function withProtocol(input: string, protocol: string): string {
+ export function normalizeURL(input: string): string {
+   const parsed = parseURL(input);
+   parsed.pathname = encodePath(decodePath(parsed.pathname));
+-  parsed.hash = encodeHash(decode(parsed.hash));
++  parsed.hash = encodeHash(decodePath(parsed.hash));
+   parsed.host = encodeHost(decode(parsed.host));
+   parsed.search = stringifyQuery(parseQuery(parsed.search));
+   return stringifyParsedURL(parsed);

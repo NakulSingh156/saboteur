@@ -1,0 +1,13 @@
+diff --git a/src/utils.ts b/src/utils.ts
+index ea98aba..59d9489 100644
+--- a/src/utils.ts
++++ b/src/utils.ts
+@@ -652,7 +652,7 @@ export function resolveURL(base = "", ...inputs: string[]): string {
+           ...parseQuery(url.search),
+           ...parseQuery(urlSegment.search),
+         });
+-        url.search = queryString.length > 0 ? "?" + queryString : "";
++        url.search = queryString.length > 0 ? "?" + queryString : url.search;
+       } else {
+         url.search = urlSegment.search;
+       }

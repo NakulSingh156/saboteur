@@ -1,0 +1,13 @@
+diff --git a/src/url.ts b/src/url.ts
+index 8fcf061..c0e8c63 100644
+--- a/src/url.ts
++++ b/src/url.ts
+@@ -58,7 +58,7 @@ export class $URL implements URL {
+   }
+ 
+   get isAbsolute() {
+-    return this.hasProtocol || this.pathname[0] === "/";
++    return this.hasProtocol || this.pathname.length > 0;
+   }
+ 
+   get search(): string {

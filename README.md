@@ -68,6 +68,14 @@ Live PR check, [`runs/2026-12-18T12-03-17.871Z`](runs/2026-12-18T12-03-17.871Z/m
 - [NakulSingh156/ufo#1](https://github.com/NakulSingh156/ufo/pull/1): `toASCII` mis-encodes characters whose leading surrogate is exactly `0xDBFF` (`src/punycode.ts`).
 - [NakulSingh156/ufo#2](https://github.com/NakulSingh156/ufo/pull/2): a one-character query string disappears from `$URL.search` (`src/url.ts`).
 
+Second overnight run, [`runs/2026-12-18T21-27-38.921Z`](runs/2026-12-18T21-27-38.921Z/morning-report.md) (7.5 h unattended, 62 cycles, publishing on, $0.16 of free-tier credit):
+
+- **45** bugs planted, **32** killed, **13** survived. Test-suite strength: **71.1%**.
+- **8** blind spots proved, and the crew opened **8 PRs** on its own ([#3](https://github.com/NakulSingh156/ufo/pull/3) to [#10](https://github.com/NakulSingh156/ufo/pull/10)). Every check on all of them passes. For example:
+  - Two-letter protocols such as `sc://host/path` would stop being parsed ([#4](https://github.com/NakulSingh156/ufo/pull/4)).
+  - `isAbsolute` would call relative paths like `foo/bar` absolute ([#6](https://github.com/NakulSingh156/ufo/pull/6)).
+  - Usernames and passwords with `@` or `:` would be written raw into `href`, corrupting the URL ([#7](https://github.com/NakulSingh156/ufo/pull/7)).
+
 Known issues are tracked in [Issues](https://github.com/NakulSingh156/saboteur/issues).
 
 ## Run it

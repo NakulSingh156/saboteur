@@ -1,0 +1,14 @@
+diff --git a/src/url.ts b/src/url.ts
+index 2cf9ffd..b6deddd 100644
+--- a/src/url.ts
++++ b/src/url.ts
+@@ -98,8 +98,7 @@ export class $URL implements URL {
+     }
+     const { username, password } = parseAuth(this.auth);
+     return (
+-      encodeURIComponent(username) +
+-      (password ? ":" + encodeURIComponent(password) : "")
++      username + (password ? ":" + password : "")
+     );
+   }
+ 

@@ -1,0 +1,13 @@
+diff --git a/src/utils.ts b/src/utils.ts
+index ea98aba..a735497 100644
+--- a/src/utils.ts
++++ b/src/utils.ts
+@@ -734,7 +734,7 @@ export function isEqual(a: string, b: string, options: CompareURLOptions = {}) {
+  * @group utils
+  */
+ export function withFragment(input: string, hash: string): string {
+-  if (!hash || hash === "#") {
++  if (hash === "#") {
+     return input;
+   }
+   const parsed = parseURL(input);
