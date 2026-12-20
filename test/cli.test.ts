@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { parseCommand, listSrcFiles, main, buildDeps } from '../src/cli.js';
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
@@ -11,7 +11,7 @@ import { Sonar } from '../src/sonar.js';
 import { TirionRunner } from '../src/tirion.js';
 import { CheckpointStore } from '../src/checkpoint.js';
 import { MemoryStore } from '../src/memory.js';
-import { RunLog } from '../src/runlog.js';
+import { RunLog, newRunId } from '../src/runlog.js';
 import { LoopDeps } from '../src/loop.js';
 
 const originalArgv = process.argv;
@@ -240,15 +240,15 @@ describe('main function', () => {
     process.env.RUNS_DIR = join(tempDir, 'runs');
     process.env.TARGET_REPO = tempDir;
     try {
-      const runsDir = join(tempDir, 'runs', 'test-run-123');
+      const runsDir = join(tempDir, 'runs', '2026-12-17T21-32-14.451Z');
       await mkdir(runsDir, { recursive: true });
       await writeFile(join(runsDir, 'events.jsonl'), JSON.stringify({ type: 'run_started', cycle: 0, data: {}, ts: new Date().toISOString() }) + '\n');
       const stateDir = join(tempDir, 'state');
       await mkdir(stateDir, { recursive: true });
       await writeFile(join(stateDir, 'memory.json'), JSON.stringify({ files: {}, blindSpots: [] }));
-      resetArgv(['report', 'test-run-123']);
+      resetArgv(['report', '2026-12-17T21-32-14.451Z']);
       await main();
-      expect(console.log).toHaveBeenCalledWith(join(tempDir, 'runs', 'test-run-123', 'morning-report.md'));
+      expect(console.log).toHaveBeenCalledWith(join(tempDir, 'runs', '2026-12-17T21-32-14.451Z', 'morning-report.md'));
     } finally {
       process.env = originalEnv;
       await rm(tempDir, { recursive: true, force: true });
@@ -309,6 +309,135 @@ describe('main function', () => {
       } finally {
         process.env = originalEnv;
         await rm(tempDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('report command runId validation', () => {
+    function mockExit() {
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('process.exit'); }) as never);
+      return exitSpy as unknown as ReturnType<typeof vi.fn>;
+    }
+
+    let tempDir: string;
+    let runsDir: string;
+    let escapeDir: string;
+    const originalEnv = { ...process.env };
+
+    beforeEach(async () => {
+      tempDir = await mkdtemp(join(tmpdir(), 'cli-test-report-validate-'));
+      // escapeDir sits outside runsDir so a traversal like ../../ escapes the runs root
+      escapeDir = join(tempDir, 'escape');
+      runsDir = join(escapeDir, 'runs');
+      process.env.STATE_DIR = join(tempDir, 'state');
+      process.env.RUNS_DIR = runsDir;
+      process.env.TARGET_REPO = tempDir;
+    });
+
+    afterEach(async () => {
+      process.env = originalEnv;
+      await rm(tempDir, { recursive: true, force: true });
+    });
+
+    async function latestReportPath(): Promise<string | null> {
+      try {
+        await readFile(join(runsDir, 'latest-report.md'));
+        return join(runsDir, 'latest-report.md');
+      } catch {
+        return null;
+      }
+    }
+
+    it('rejects a runId containing a forward slash and writes nothing', async () => {
+      const exitSpy = mockExit();
+      try {
+        resetArgv(['report', '../../etc']);
+        await expect(main()).rejects.toThrow('process.exit');
+        expect(exitSpy).toHaveBeenCalledWith(expect.any(Number));
+        expect(Number(exitSpy.mock.calls[0][0])).not.toBe(0);
+        expect(console.error).toHaveBeenCalled();
+        // Nothing may be written anywhere: no morning-report.md, no latest-report.md,
+        // no .tmp leftovers, and no report outside RUNS_DIR (e.g. the escape dir).
+        const written: string[] = [];
+        for (const dir of [runsDir, escapeDir]) {
+          try {
+            written.push(...await readdir(dir));
+          } catch {
+            // directory not created: nothing written there
+          }
+        }
+        expect(written.some((f) => f.includes('report'))).toBe(false);
+        expect(await latestReportPath()).toBeNull();
+      } finally {
+        exitSpy.mockRestore();
+      }
+    });
+
+    it('rejects a runId containing a backslash and writes nothing', async () => {
+      const exitSpy = mockExit();
+      try {
+        resetArgv(['report', '..\\..\\etc']);
+        await expect(main()).rejects.toThrow('process.exit');
+        expect(exitSpy).toHaveBeenCalledWith(expect.any(Number));
+        expect(Number(exitSpy.mock.calls[0][0])).not.toBe(0);
+        expect(console.error).toHaveBeenCalled();
+        expect(await latestReportPath()).toBeNull();
+      } finally {
+        exitSpy.mockRestore();
+      }
+    });
+
+    it('rejects a runId containing a dot-dot segment and writes nothing', async () => {
+      const exitSpy = mockExit();
+      try {
+        resetArgv(['report', '..']);
+        await expect(main()).rejects.toThrow('process.exit');
+        expect(exitSpy).toHaveBeenCalledWith(expect.any(Number));
+        expect(Number(exitSpy.mock.calls[0][0])).not.toBe(0);
+        expect(console.error).toHaveBeenCalled();
+        expect(await latestReportPath()).toBeNull();
+      } finally {
+        exitSpy.mockRestore();
+      }
+    });
+
+    it('rejects a runId that does not match the newRunId timestamp format even without traversal characters', async () => {
+      const exitSpy = mockExit();
+      try {
+        // 'latest' is a plausible typo: no slashes, no dots, but not a valid runId.
+        // It must be rejected as a format error, not silently treated as an empty run.
+        resetArgv(['report', 'latest']);
+        await expect(main()).rejects.toThrow('process.exit');
+        expect(exitSpy).toHaveBeenCalledWith(expect.any(Number));
+        expect(Number(exitSpy.mock.calls[0][0])).not.toBe(0);
+        expect(console.error).toHaveBeenCalled();
+        expect(await latestReportPath()).toBeNull();
+      } finally {
+        exitSpy.mockRestore();
+      }
+    });
+
+    it('does not overwrite latest-report.md with an empty report for a run with no events', async () => {
+      const exitSpy = mockExit();
+      const runId = newRunId();
+      try {
+        // A previous night left a real latest report behind.
+        await mkdir(runsDir, { recursive: true });
+        const previousContent = '# previous report\n';
+        await writeFile(join(runsDir, 'latest-report.md'), previousContent);
+        // The requested runId is valid in shape but has no events at all (typo/unknown id).
+        resetArgv(['report', runId]);
+        await expect(main()).rejects.toThrow('process.exit');
+        expect(exitSpy).toHaveBeenCalledWith(expect.any(Number));
+        expect(Number(exitSpy.mock.calls[0][0])).not.toBe(0);
+        expect(console.error).toHaveBeenCalled();
+        expect(String((console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => c[0]).join('\n'))).toContain(runId);
+        // The old report must survive untouched: no empty "0 silent ways" overwrite.
+        expect(await readFile(join(runsDir, 'latest-report.md'), 'utf8')).toBe(previousContent);
+        const morningWritten = await readFile(join(runsDir, runId, 'morning-report.md'), 'utf8').then((s) => s).catch(() => null);
+        expect(morningWritten).toBe(null);
+      } finally {
+        exitSpy.mockRestore();
       }
     });
   });

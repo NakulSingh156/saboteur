@@ -9,7 +9,7 @@ import { Git } from './git.js';
 import { Sonar } from './sonar.js';
 import { CheckpointStore, freshCheckpoint } from './checkpoint.js';
 import { MemoryStore } from './memory.js';
-import { RunLog, newRunId, RunEvent } from './runlog.js';
+import { RunLog, newRunId, isValidRunId, RunEvent } from './runlog.js';
 import { buildSeries, renderSvg } from './chart.js';
 import { LoopDeps } from './loop.js';
 import { createOmegaTirionRunner } from './tirion.js';
@@ -174,8 +174,18 @@ export async function main(): Promise<void> {
         console.error('No runId provided and no checkpoint found');
         process.exit(1);
       }
+      // The explicit argument must use the newRunId timestamp format; an id
+      // inherited from the checkpoint is already trusted.
+      if (parsed.runId !== undefined && !isValidRunId(parsed.runId)) {
+        console.error(`Invalid runId: ${parsed.runId}. Expected a timestamp like 2026-12-17T21-32-14.451Z.`);
+        process.exit(1);
+      }
       const runLog = new RunLog(cfg.runsDir, runId);
       const events = await runLog.readAll();
+      if (events.length === 0) {
+        console.error(`No events found for run ${runId} in ${cfg.runsDir}.`);
+        process.exit(1);
+      }
       const memoryStore = new MemoryStore(join(cfg.stateDir, 'memory.json'));
       const memory = await memoryStore.load();
       const { morningReport, writeReports } = await import('./report.js');

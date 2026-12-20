@@ -91,3 +91,12 @@ export class RunLog {
 export function newRunId(clock: () => Date = () => new Date()): string {
   return clock().toISOString().replace(/:/g, '-');
 }
+
+/**
+ * True for ids in the newRunId timestamp format, e.g. 2026-12-17T21-32-14.451Z,
+ * or the older second-precision form 2026-12-17T21-30-00Z. Rejects anything
+ * else, including path-traversal characters.
+ */
+export function isValidRunId(runId: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(\.\d{3})?Z$/.test(runId);
+}
