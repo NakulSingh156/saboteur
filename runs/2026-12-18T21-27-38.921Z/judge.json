@@ -1,0 +1,47 @@
+{
+  "before": {
+    "score": 82.2,
+    "killed": 824,
+    "timeout": 12,
+    "survived": 113,
+    "noCoverage": 68,
+    "total": 1017,
+    "files": {
+      "src/encoding.ts": 95.35,
+      "src/parse.ts": 86,
+      "src/punycode.ts": 72.04,
+      "src/query.ts": 85.9,
+      "src/url.ts": 75.56,
+      "src/utils.ts": 84.47
+    },
+    "testsAdded": 0,
+    "durationMs": 58261
+  },
+  "after": {
+    "score": 84.17,
+    "killed": 844,
+    "timeout": 12,
+    "survived": 104,
+    "noCoverage": 57,
+    "total": 1017,
+    "files": {
+      "src/encoding.ts": 97.67,
+      "src/parse.ts": 86,
+      "src/punycode.ts": 72.04,
+      "src/query.ts": 85.9,
+      "src/url.ts": 84.44,
+      "src/utils.ts": 86.81
+    },
+    "testsAdded": 8,
+    "durationMs": 68472
+  },
+  "delta": {
+    "score": 1.97,
+    "killed": 20,
+    "timeout": 0,
+    "survived": -9,
+    "noCoverage": -11,
+    "total": 0,
+    "testsAdded": 8
+  }
+}

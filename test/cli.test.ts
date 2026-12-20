@@ -93,6 +93,20 @@ describe('parseCommand', () => {
     expect(result.labelOverrides?.has('run1')).toBe(false);
     expect(result.labelOverrides?.get('run2')).toBe('Override');
   });
+
+  it('parses judge command without runId', () => {
+    const result = parseCommand(['judge']);
+    expect(result).toEqual({ cmd: 'judge', runId: undefined });
+  });
+
+  it('parses judge command with runId', () => {
+    const result = parseCommand(['judge', '2024-01-15T10-30-00Z']);
+    expect(result).toEqual({ cmd: 'judge', runId: '2024-01-15T10-30-00Z' });
+  });
+
+  it('throws on judge with too many args', () => {
+    expect(() => parseCommand(['judge', 'a', 'b'])).toThrow('judge command accepts at most one argument');
+  });
 });
 
 describe('listSrcFiles', () => {
@@ -412,6 +426,26 @@ describe('main function', () => {
         expect(Number(exitSpy.mock.calls[0][0])).not.toBe(0);
         expect(console.error).toHaveBeenCalled();
         expect(await latestReportPath()).toBeNull();
+      } finally {
+        exitSpy.mockRestore();
+      }
+    });
+
+    it('rejects an invalid runId for judge and writes nothing', async () => {
+      const exitSpy = mockExit();
+      try {
+        resetArgv(['judge', 'latest']);
+        await expect(main()).rejects.toThrow('process.exit');
+        expect(exitSpy).toHaveBeenCalledWith(expect.any(Number));
+        expect(Number(exitSpy.mock.calls[0][0])).not.toBe(0);
+        expect(console.error).toHaveBeenCalled();
+        const written: string[] = [];
+        try {
+          written.push(...await readdir(runsDir));
+        } catch {
+          // directory not created: nothing written there
+        }
+        expect(written.some((f) => f.includes('judge'))).toBe(false);
       } finally {
         exitSpy.mockRestore();
       }

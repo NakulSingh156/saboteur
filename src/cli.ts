@@ -16,7 +16,7 @@ import { createOmegaTirionRunner } from './tirion.js';
 import { SubagentSupervisor, FileSubagentSessionStore, LocalSandbox } from '@future-agi/omega-core';
 
 export interface ParsedCommand {
-  cmd: 'night' | 'report' | 'status' | 'chart';
+  cmd: 'night' | 'report' | 'status' | 'chart' | 'judge';
   runId?: string;
   runIds?: string[];
   labelOverrides?: Map<string, string>;
@@ -24,7 +24,7 @@ export interface ParsedCommand {
 
 export function parseCommand(argv: string[]): ParsedCommand {
   if (argv.length === 0) {
-    throw new Error('No command provided. Usage: night | report [runId] | status | chart [runId...] [runId=label...]');
+    throw new Error('No command provided. Usage: night | report [runId] | status | chart [runId...] [runId=label...] | judge [runId]');
   }
 
   const cmd = argv[0];
@@ -39,6 +39,11 @@ export function parseCommand(argv: string[]): ParsedCommand {
         throw new Error('report command accepts at most one argument (runId)');
       }
       return { cmd: 'report', runId: argv[1] };
+    case 'judge':
+      if (argv.length > 2) {
+        throw new Error('judge command accepts at most one argument (runId)');
+      }
+      return { cmd: 'judge', runId: argv[1] };
     case 'status':
       if (argv.length > 1) {
         throw new Error('status command does not accept arguments');
@@ -62,7 +67,7 @@ export function parseCommand(argv: string[]): ParsedCommand {
       return { cmd: 'chart', runIds, labelOverrides };
     }
     default:
-      throw new Error(`Unknown command: ${cmd}. Usage: night | report [runId] | status | chart [runId...] [runId=label...]`);
+      throw new Error(`Unknown command: ${cmd}. Usage: night | report [runId] | status | chart [runId...] [runId=label...] | judge [runId]`);
   }
 }
 
@@ -192,6 +197,36 @@ export async function main(): Promise<void> {
       const reportMd = morningReport(events, memory);
       await writeReports(join(cfg.runsDir, runId), cfg.runsDir, reportMd);
       console.log(join(cfg.runsDir, runId, 'morning-report.md'));
+      break;
+    }
+    case 'judge': {
+      const cfg = loadConfig(process.env, process.cwd());
+      const { judge: runJudge } = await import('./judge.js');
+      if (parsed.runId) {
+        // The explicit argument must use the newRunId timestamp format, same as report.
+        if (!isValidRunId(parsed.runId)) {
+          console.error(`Invalid runId: ${parsed.runId}. Expected a timestamp like 2026-12-17T21-32-14.451Z.`);
+          process.exit(1);
+        }
+        const before = await runJudge({ exec: realExec, cfg }, { withProved: false });
+        const after = await runJudge({ exec: realExec, cfg }, { runId: parsed.runId, withProved: true });
+        const delta = {
+          score: Math.round((after.score - before.score) * 100) / 100,
+          killed: after.killed - before.killed,
+          timeout: after.timeout - before.timeout,
+          survived: after.survived - before.survived,
+          noCoverage: after.noCoverage - before.noCoverage,
+          total: after.total - before.total,
+          testsAdded: after.testsAdded,
+        };
+        const judgePath = join(cfg.runsDir, parsed.runId, 'judge.json');
+        await fs.mkdir(join(cfg.runsDir, parsed.runId), { recursive: true });
+        await fs.writeFile(judgePath, JSON.stringify({ before, after, delta }, null, 2), 'utf8');
+        console.log(judgePath);
+      } else {
+        const result = await runJudge({ exec: realExec, cfg }, { withProved: false });
+        console.log(JSON.stringify(result));
+      }
       break;
     }
     case 'status': {

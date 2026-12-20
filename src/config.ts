@@ -21,6 +21,7 @@ export interface Config {
   targetPrRepo?: string;
   runsDir: string;
   stateDir: string;
+  strykerCmd?: string[];
 }
 
 export class ConfigError extends Error {}
@@ -67,5 +68,8 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
     targetPrRepo,
     runsDir: resolve(cwd, env['RUNS_DIR'] || 'runs'),
     stateDir: resolve(cwd, env['STATE_DIR'] || 'state'),
+    strykerCmd: env['STRYKER_CMD']
+      ? JSON.parse(env['STRYKER_CMD'])
+      : [resolve(cwd, 'node_modules/.bin/stryker'), 'run'],
   };
 }

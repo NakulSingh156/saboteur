@@ -75,6 +75,7 @@ Second overnight run, [`runs/2026-12-18T21-27-38.921Z`](runs/2026-12-18T21-27-38
   - Two-letter protocols such as `sc://host/path` would stop being parsed ([#4](https://github.com/NakulSingh156/ufo/pull/4)).
   - `isAbsolute` would call relative paths like `foo/bar` absolute ([#6](https://github.com/NakulSingh156/ufo/pull/6)).
   - Usernames and passwords with `@` or `:` would be written raw into `href`, corrupting the URL ([#7](https://github.com/NakulSingh156/ufo/pull/7)).
+- **Independent check (Stryker):** adding this night's 8 proved tests raises ufo's Stryker mutation score from **82.20%** to **84.17%** (+1.97 points: 20 more mutants killed, 11 previously untested mutants now covered). See [`judge.json`](runs/2026-12-18T21-27-38.921Z/judge.json). Stryker is a separate tool with its own mutants, so this checks the crew's numbers from outside.
 
 Known issues are tracked in [Issues](https://github.com/NakulSingh156/saboteur/issues).
 
@@ -93,6 +94,7 @@ npm run night          # start (or resume) a night
 npm run status         # where the current run is
 npm run report <runId> # rebuild a morning report
 npm run chart          # rebuild runs/learning-curve.svg (optional: <runId>="Label" ...)
+npm run judge <runId>  # independent Stryker score of the target, without and with that run's proved tests
 ```
 
 Main settings (all in `.env`; see [`.env.example`](.env.example) for the full list):
