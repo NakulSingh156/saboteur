@@ -1,4 +1,5 @@
 import process from 'node:process';
+import { resolve } from 'node:path';
 
 export interface Config {
   targetRepo: string;
@@ -27,6 +28,7 @@ export class ConfigError extends Error {}
 export function loadConfig(env: Record<string, string | undefined>, cwd: string): Config {
   const targetRepo = env['TARGET_REPO'];
   if (!targetRepo) throw new ConfigError('TARGET_REPO is required');
+  const absTargetRepo = resolve(cwd, targetRepo);
 
   const getNum = (key: string, def: number): number => {
     const val = env[key];
@@ -43,7 +45,7 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
   }
 
   return {
-    targetRepo,
+    targetRepo: absTargetRepo,
     targetSrcGlob: env['TARGET_SRC_DIR'] || 'src',
     targetTestCmd: env['TARGET_TEST_CMD'] ? JSON.parse(env['TARGET_TEST_CMD']) : ['npx', 'vitest', 'run', '--reporter=dot'],
     targetFormatCmd: env['TARGET_FORMAT_CMD'] ? JSON.parse(env['TARGET_FORMAT_CMD']) : undefined,
@@ -63,7 +65,7 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
     tirionTimeoutS: getNum('TIRION_TIMEOUT_S', 420),
     publish,
     targetPrRepo,
-    runsDir: env['RUNS_DIR'] || `${cwd}/runs`,
-    stateDir: env['STATE_DIR'] || `${cwd}/state`,
+    runsDir: resolve(cwd, env['RUNS_DIR'] || 'runs'),
+    stateDir: resolve(cwd, env['STATE_DIR'] || 'state'),
   };
 }

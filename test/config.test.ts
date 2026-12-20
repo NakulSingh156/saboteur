@@ -62,4 +62,66 @@ describe('loadConfig', () => {
     expect(cfg.publish).toBe(true);
     expect(cfg.targetPrRepo).toBe('owner/repo');
   });
+
+  it('should default runsDir and stateDir to <cwd>/runs and <cwd>/state', () => {
+    const env = { TARGET_REPO: '/tmp/repo' };
+    const cfg = loadConfig(env, '/home/user/proj');
+    expect(cfg.runsDir).toBe('/home/user/proj/runs');
+    expect(cfg.stateDir).toBe('/home/user/proj/state');
+  });
+
+  it('should resolve relative RUNS_DIR against cwd', () => {
+    const env = { TARGET_REPO: '/tmp/repo', RUNS_DIR: 'runs' };
+    const cfg = loadConfig(env, '/home/user/proj');
+    expect(cfg.runsDir).toBe('/home/user/proj/runs');
+  });
+
+  it('should resolve relative STATE_DIR against cwd', () => {
+    const env = { TARGET_REPO: '/tmp/repo', STATE_DIR: 'state' };
+    const cfg = loadConfig(env, '/home/user/proj');
+    expect(cfg.stateDir).toBe('/home/user/proj/state');
+  });
+
+  it('should resolve nested relative RUNS_DIR against cwd', () => {
+    const env = { TARGET_REPO: '/tmp/repo', RUNS_DIR: 'runs/nested' };
+    const cfg = loadConfig(env, '/home/user/proj');
+    expect(cfg.runsDir).toBe('/home/user/proj/runs/nested');
+  });
+
+  it('should resolve nested relative STATE_DIR against cwd', () => {
+    const env = { TARGET_REPO: '/tmp/repo', STATE_DIR: 'state/nested' };
+    const cfg = loadConfig(env, '/home/user/proj');
+    expect(cfg.stateDir).toBe('/home/user/proj/state/nested');
+  });
+
+  it('should resolve relative TARGET_REPO against cwd', () => {
+    const env = { TARGET_REPO: 'target-repo' };
+    const cfg = loadConfig(env, '/home/user/proj');
+    expect(cfg.targetRepo).toBe('/home/user/proj/target-repo');
+  });
+
+  it('should keep absolute RUNS_DIR as is', () => {
+    const env = { TARGET_REPO: '/tmp/repo', RUNS_DIR: '/var/lib/saboteur/runs' };
+    const cfg = loadConfig(env, '/home/user/proj');
+    expect(cfg.runsDir).toBe('/var/lib/saboteur/runs');
+  });
+
+  it('should keep absolute STATE_DIR as is', () => {
+    const env = { TARGET_REPO: '/tmp/repo', STATE_DIR: '/var/lib/saboteur/state' };
+    const cfg = loadConfig(env, '/home/user/proj');
+    expect(cfg.stateDir).toBe('/var/lib/saboteur/state');
+  });
+
+  it('should keep absolute TARGET_REPO as is', () => {
+    const env = { TARGET_REPO: '/home/user/other-repo' };
+    const cfg = loadConfig(env, '/home/user/proj');
+    expect(cfg.targetRepo).toBe('/home/user/other-repo');
+  });
+
+  it('should resolve relative RUNS_DIR and STATE_DIR against the worktree cwd', () => {
+    const env = { TARGET_REPO: '/tmp/repo', RUNS_DIR: 'runs', STATE_DIR: 'state' };
+    const cfg = loadConfig(env, '/home/ufo/state/wt/main');
+    expect(cfg.runsDir).toBe('/home/ufo/state/wt/main/runs');
+    expect(cfg.stateDir).toBe('/home/ufo/state/wt/main/state');
+  });
 });
