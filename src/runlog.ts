@@ -4,6 +4,7 @@ import { join } from 'node:path';
 export type EventType =
   | 'run_started'
   | 'run_resumed'
+  | 'run_stopped'
   | 'cycle_started'
   | 'target_chosen'
   | 'mutant_planted'
