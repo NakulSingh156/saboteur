@@ -240,15 +240,15 @@ describe('main function', () => {
     process.env.RUNS_DIR = join(tempDir, 'runs');
     process.env.TARGET_REPO = tempDir;
     try {
-      const runsDir = join(tempDir, 'runs', 'test-run-123');
+      const runsDir = join(tempDir, 'runs', '2026-12-17T21-32-14.451Z');
       await mkdir(runsDir, { recursive: true });
       await writeFile(join(runsDir, 'events.jsonl'), JSON.stringify({ type: 'run_started', cycle: 0, data: {}, ts: new Date().toISOString() }) + '\n');
       const stateDir = join(tempDir, 'state');
       await mkdir(stateDir, { recursive: true });
       await writeFile(join(stateDir, 'memory.json'), JSON.stringify({ files: {}, blindSpots: [] }));
-      resetArgv(['report', 'test-run-123']);
+      resetArgv(['report', '2026-12-17T21-32-14.451Z']);
       await main();
-      expect(console.log).toHaveBeenCalledWith(join(tempDir, 'runs', 'test-run-123', 'morning-report.md'));
+      expect(console.log).toHaveBeenCalledWith(join(tempDir, 'runs', '2026-12-17T21-32-14.451Z', 'morning-report.md'));
     } finally {
       process.env = originalEnv;
       await rm(tempDir, { recursive: true, force: true });
