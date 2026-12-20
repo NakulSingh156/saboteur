@@ -114,6 +114,26 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
   // Record initial dirty paths in target repo for sandbox escape detection
   let initialDirtyPaths = await git.dirtyPaths(cfg.targetRepo);
 
+  // Inner function: park a mutant after a failed proof, with identical
+  // event order and fields for every failed-proof parking path.
+  async function parkAfterFailedProof(
+    cp: Checkpoint,
+    cycleNum: number,
+    mutant: Mutant,
+    proof: Proof
+  ): Promise<{ completed: boolean; shouldContinue: boolean }> {
+    memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
+    await memoryStore.save(memory);
+    await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent, mainOutput: proof.mainOutput.slice(-1500), mutantOutput: proof.mutantOutput.slice(-1500) });
+    cp.stats.parked++;
+
+    await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+    cp.current = undefined;
+    cp.cycle++;
+    await checkpoints.save(cp);
+    return { completed: true, shouldContinue: true };
+  }
+
   // Inner function: hunt -> prove -> publish -> memory/stats
   async function runHuntProvePublish(
     cp: Checkpoint,
@@ -273,16 +293,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
           return await runHuntProvePublish(cp, cycleNum, mutant, 'hunt', currentAttempt + 1);
         } else {
           // No more attempts - park
-          memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
-          await memoryStore.save(memory);
-          await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent, mainOutput: proof.mainOutput.slice(-1500), mutantOutput: proof.mutantOutput.slice(-1500) });
-          cp.stats.parked++;
-
-          await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
-          cp.current = undefined;
-          cp.cycle++;
-          await checkpoints.save(cp);
-          return { completed: true, shouldContinue: true };
+          return await parkAfterFailedProof(cp, cycleNum, mutant, proof);
         }
       }
     }
@@ -306,16 +317,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
       } else {
         // Re-proof on resume failed - do not publish; park the mutant exactly
         // like the "no more attempts" branch (GitHub issue #3).
-        memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
-        await memoryStore.save(memory);
-        await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent, mainOutput: proof.mainOutput.slice(-1500), mutantOutput: proof.mutantOutput.slice(-1500) });
-        cp.stats.parked++;
-
-        await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
-        cp.current = undefined;
-        cp.cycle++;
-        await checkpoints.save(cp);
-        return { completed: true, shouldContinue: true };
+        return await parkAfterFailedProof(cp, cycleNum, mutant, proof);
       }
 
       await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
