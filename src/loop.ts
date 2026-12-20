@@ -100,6 +100,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
     runId = newRunId(clock);
     runLog = deps.log(runId);
     checkpoint = freshCheckpoint(runId, now);
+    await runLog.append(0, 'run_started', { runId });
     await fs.mkdir(cfg.stateDir, { recursive: true });
     await fs.mkdir(join(cfg.stateDir, 'wt'), { recursive: true });
     await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
