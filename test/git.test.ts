@@ -120,6 +120,45 @@ describe('Git unit tests', () => {
     expect(fakeExec).toHaveBeenCalledWith('git', ['apply', '-R'], { cwd: '/cwd', input: 'patch content' });
   });
 
+  it('canApplyPatch should return true on success and check with git apply --check', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    const result = await git.canApplyPatch('/cwd', 'patch content');
+
+    expect(result).toBe(true);
+    const [cmd, args, opts] = fakeExec.mock.calls[0];
+    expect(cmd).toBe('git');
+    expect(args).toContain('apply');
+    expect(args).toContain('--check');
+    expect(args).not.toContain('-R');
+    expect(opts).toMatchObject({ cwd: '/cwd', input: 'patch content' });
+  });
+
+  it('canApplyPatch should return false on failure', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 1, stdout: '', stderr: 'does not apply', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    const result = await git.canApplyPatch('/cwd', 'patch content');
+
+    expect(result).toBe(false);
+  });
+
+  it('canApplyPatch should pass -R and check in reverse', async () => {
+    const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 });
+    const git = new Git(fakeExec as unknown as Exec, '/repo');
+
+    const result = await git.canApplyPatch('/cwd', 'patch content', true);
+
+    expect(result).toBe(true);
+    const [cmd, args, opts] = fakeExec.mock.calls[0];
+    expect(cmd).toBe('git');
+    expect(args).toContain('apply');
+    expect(args).toContain('--check');
+    expect(args).toContain('-R');
+    expect(opts).toMatchObject({ cwd: '/cwd', input: 'patch content' });
+  });
+
   it('fixCommits should return empty array on failure', async () => {
     const fakeExec = vi.fn().mockResolvedValue({ code: 1, stdout: '', stderr: 'error', timedOut: false, durationMs: 0 });
     const git = new Git(fakeExec as unknown as Exec, '/repo');
@@ -231,5 +270,24 @@ describe('Git integration test', () => {
     const withModified = await git.dirtyPaths();
     expect(withModified).toContain('a.ts');
     expect(withModified).toContain('newfile.ts');
+  });
+
+  it('canApplyPatch checks reversibility without changing files', async () => {
+    const git = new Git(realExec, repoPath);
+    const fixes = await git.fixCommits('.', 10);
+    expect(fixes).toHaveLength(1);
+    const patch = await git.showPatch(fixes[0].sha, '.');
+
+    // The working tree is at 'fixed content': the forward patch is already
+    // applied (fails), the reverse one un-applies cleanly (succeeds) -- and
+    // neither changes any file.
+    expect(await git.canApplyPatch(repoPath, patch)).toBe(false);
+    expect(await git.canApplyPatch(repoPath, patch, true)).toBe(true);
+    expect(await fs.readFile(join(repoPath, 'a.ts'), 'utf8')).toBe('fixed content');
+
+    // A patch that matches nothing in the working tree fails to reverse-apply.
+    const stalePatch = '--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-no-such-line\n+whatever\n';
+    expect(await git.canApplyPatch(repoPath, stalePatch, true)).toBe(false);
+    expect(await fs.readFile(join(repoPath, 'a.ts'), 'utf8')).toBe('fixed content');
   });
 });
