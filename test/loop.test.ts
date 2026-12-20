@@ -1222,7 +1222,9 @@ describe('test', () => {
       expect(resumed.runId).toBe(firstRunId);
       const events = await deps.log(firstRunId).readAll();
       expect(events.some(e => e.type === 'run_resumed')).toBe(true);
-      expect(events.filter(e => e.type === 'run_started').length).toBe(0);
+      // The resumed invocation must not log a second run_started; the one
+      // run_started in the log belongs to the initial fresh run.
+      expect(events.filter(e => e.type === 'run_started').length).toBe(1);
 
       await fs.rm(deps.tempDir, { recursive: true, force: true });
     });
