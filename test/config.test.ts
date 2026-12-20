@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { loadConfig, ConfigError } from '../src/config.js';
+import { resolve } from 'node:path';
 
 describe('loadConfig', () => {
   it('should load config with defaults', () => {
@@ -123,5 +124,17 @@ describe('loadConfig', () => {
     const cfg = loadConfig(env, '/home/ufo/state/wt/main');
     expect(cfg.runsDir).toBe('/home/ufo/state/wt/main/runs');
     expect(cfg.stateDir).toBe('/home/ufo/state/wt/main/state');
+  });
+
+  it('should default strykerCmd to Saboteur local node_modules stryker run', () => {
+    const env = { TARGET_REPO: '/tmp/repo' };
+    const cfg = loadConfig(env, '/home/user/proj');
+    expect(cfg.strykerCmd).toEqual([resolve('/home/user/proj', 'node_modules/.bin/stryker'), 'run']);
+  });
+
+  it('should parse STRYKER_CMD as a JSON array', () => {
+    const env = { TARGET_REPO: '/tmp/repo', STRYKER_CMD: '["npx","stryker","run"]' };
+    const cfg = loadConfig(env, '/cwd');
+    expect(cfg.strykerCmd).toEqual(['npx', 'stryker', 'run']);
   });
 });
