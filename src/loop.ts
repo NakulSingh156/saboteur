@@ -12,7 +12,7 @@ import { Target } from './agents/scout.js';
 import { Mutant } from './agents/saboteur.js';
 import { Proof } from './agents/prover.js';
 import { promises as fs } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, dirname, relative } from 'node:path';
 
 export interface AgentDeps {
   scout: (deps: {
@@ -114,6 +114,26 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
   // Record initial dirty paths in target repo for sandbox escape detection
   let initialDirtyPaths = await git.dirtyPaths(cfg.targetRepo);
 
+  // Inner function: park a mutant after a failed proof, with identical
+  // event order and fields for every failed-proof parking path.
+  async function parkAfterFailedProof(
+    cp: Checkpoint,
+    cycleNum: number,
+    mutant: Mutant,
+    proof: Proof
+  ): Promise<{ completed: boolean; shouldContinue: boolean }> {
+    memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
+    await memoryStore.save(memory);
+    await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent, mainOutput: proof.mainOutput.slice(-1500), mutantOutput: proof.mutantOutput.slice(-1500) });
+    cp.stats.parked++;
+
+    await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+    cp.current = undefined;
+    cp.cycle++;
+    await checkpoints.save(cp);
+    return { completed: true, shouldContinue: true };
+  }
+
   // Inner function: hunt -> prove -> publish -> memory/stats
   async function runHuntProvePublish(
     cp: Checkpoint,
@@ -127,9 +147,15 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
     let testCode = cp.current?.testCode || '';
     let previousFailure: string | undefined;
 
-    // If resuming from 'prove' or 'publish', we already have testPath/testCode
+    // If resuming from 'prove' or 'publish', we already have testPath/testCode.
+    // resetWorktrees deleted the worktrees, so the hunter's untracked test file
+    // under <mainWt> is gone; restore it before prove() runs (GitHub issue #3).
     if (startPhase === 'prove' || startPhase === 'publish') {
       huntSuccess = true;
+      if (testPath && testCode) {
+        await fs.mkdir(join(mainWt, dirname(testPath)), { recursive: true });
+        await fs.writeFile(join(mainWt, testPath), testCode);
+      }
     }
 
     // Hunt phase
@@ -267,16 +293,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
           return await runHuntProvePublish(cp, cycleNum, mutant, 'hunt', currentAttempt + 1);
         } else {
           // No more attempts - park
-          memory = recordOutcome(memory, mutant.file, mutant.description, 'parked', clock().toISOString());
-          await memoryStore.save(memory);
-          await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent, mainOutput: proof.mainOutput.slice(-1500), mutantOutput: proof.mutantOutput.slice(-1500) });
-          cp.stats.parked++;
-
-          await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
-          cp.current = undefined;
-          cp.cycle++;
-          await checkpoints.save(cp);
-          return { completed: true, shouldContinue: true };
+          return await parkAfterFailedProof(cp, cycleNum, mutant, proof);
         }
       }
     }
@@ -287,13 +304,20 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
       await checkpoints.save(cp);
 
       const proof = await (agents.prove ?? (await import('./agents/prover.js')).prove)({ exec, git, cfg }, mainWt, mutant, testPath);
-      const publishResult = await (agents.publish ?? (await import('./agents/publisher.js')).publish)({ exec, git, cfg }, mainWt, mutant, testPath, proof, runId);
 
-      if (publishResult.url) {
-        cp.stats.prs++;
-        await runLog.append(cycleNum, 'pr_opened', { mutantId: mutant.id, url: publishResult.url });
-      } else if (publishResult.skipped) {
-        await runLog.append(cycleNum, 'gate_status', { mutantId: mutant.id, skipped: publishResult.skipped });
+      if (proof.passesOnMain && proof.failsOnMutant && proof.suiteGreenOnMain) {
+        const publishResult = await (agents.publish ?? (await import('./agents/publisher.js')).publish)({ exec, git, cfg }, mainWt, mutant, testPath, proof, runId);
+
+        if (publishResult.url) {
+          cp.stats.prs++;
+          await runLog.append(cycleNum, 'pr_opened', { mutantId: mutant.id, url: publishResult.url });
+        } else if (publishResult.skipped) {
+          await runLog.append(cycleNum, 'gate_status', { mutantId: mutant.id, skipped: publishResult.skipped });
+        }
+      } else {
+        // Re-proof on resume failed - do not publish; park the mutant exactly
+        // like the "no more attempts" branch (GitHub issue #3).
+        return await parkAfterFailedProof(cp, cycleNum, mutant, proof);
       }
 
       await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);

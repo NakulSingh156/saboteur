@@ -333,6 +333,136 @@ describe('runNight', () => {
     await fs.rm(deps2.tempDir, { recursive: true, force: true });
   });
 
+  // ---- GitHub issue #3: resuming a 'prove'/'publish' checkpoint must restore
+  // the hunter's untracked test file (resetWorktrees removes the worktrees,
+  // deleting <mainWt>/<testPath>) and a failed re-proof on 'publish' resume
+  // must not publish.
+
+  const issue3Diff = '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new';
+  const issue3TestPath = 'test/saboteur/abc123def4.test.ts';
+  const issue3TestCode = "import { describe, it, expect } from 'vitest';\nimport { foo } from '../../src/a';\n\ndescribe('test', () => {\n  it('works', () => { expect(foo()).toBe(1); });\n});";
+
+  // Build a checkpoint file that simulates a hunter having already written its
+  // test file into the main worktree, then resume.
+  async function createIssue3Resume(phase: 'prove' | 'publish', deps: ReturnType<typeof createFakeDeps>) {
+    const stateDir = deps.cfg.stateDir;
+    const mainWt = join(stateDir, 'wt', 'main');
+    await fs.mkdir(join(mainWt, dirname(issue3TestPath)), { recursive: true });
+    await fs.writeFile(join(mainWt, issue3TestPath), issue3TestCode);
+    const checkpointFile = join(stateDir, 'checkpoint.json');
+    await fs.writeFile(checkpointFile, JSON.stringify({
+      runId: '20240115-103000',
+      startedAt: '2024-01-15T10:30:00.000Z',
+      cycle: 1,
+      phase,
+      spentUsd: 0.02,
+      current: {
+        mutantId: 'abc123def4',
+        file: 'src/a.ts',
+        kind: 'synthetic',
+        diff: issue3Diff,
+        description: 'off-by-one error',
+        testPath: issue3TestPath,
+        testCode: issue3TestCode,
+        attempts: 1,
+      },
+      stats: { planted: 1, killed: 0, survived: 1, proved: 0, parked: 0, prs: 0 },
+    }, null, 2));
+    return checkpointFile;
+  }
+
+  it('issue #3: resume at prove phase restores the test file before prove() runs', async () => {
+    let proveSawFile: { exists: boolean; content: string | null } | undefined;
+    const prove = vi.fn().mockImplementation(async (_deps: any, mainWt: string, _m: Mutant, testPath: string) => {
+      const p = join(mainWt, testPath);
+      let exists = true;
+      let content: string | null = null;
+      try {
+        content = await fs.readFile(p, 'utf8');
+      } catch {
+        exists = false;
+      }
+      proveSawFile = { exists, content };
+      return { passesOnMain: true, failsOnMutant: true, suiteGreenOnMain: true, mainOutput: '', mutantOutput: '' } as Proof;
+    });
+    const publish = vi.fn().mockResolvedValue({ skipped: 'PUBLISH not set' });
+    const agents = { prove, publish };
+
+    const deps1 = createFakeDeps({ agents, cfg: { maxCycles: 1 } });
+    const checkpointFile = await createIssue3Resume('prove', deps1);
+    const deps2 = createFakeDeps({ agents, checkpoints: new CheckpointStore(checkpointFile), cfg: { maxCycles: 1 } });
+
+    const checkpoint = await runNight(deps2);
+
+    expect(checkpoint.phase).toBe('done');
+    expect(prove).toHaveBeenCalledTimes(1);
+    // The hunter's untracked test file must be restored after resetWorktrees
+    // deleted the worktree, before prove() is called.
+    expect(proveSawFile?.exists).toBe(true);
+    expect(proveSawFile?.content).toBe(issue3TestCode);
+    await fs.rm(deps1.tempDir, { recursive: true, force: true });
+    await fs.rm(deps2.tempDir, { recursive: true, force: true });
+  });
+
+  it('issue #3: resume at publish phase restores the test file before prove()/publish() run', async () => {
+    let proveSawFile: { exists: boolean; content: string | null } | undefined;
+    const prove = vi.fn().mockImplementation(async (_deps: any, mainWt: string, _m: Mutant, testPath: string) => {
+      const p = join(mainWt, testPath);
+      let exists = true;
+      let content: string | null = null;
+      try {
+        content = await fs.readFile(p, 'utf8');
+      } catch {
+        exists = false;
+      }
+      proveSawFile = { exists, content };
+      return { passesOnMain: true, failsOnMutant: true, suiteGreenOnMain: true, mainOutput: '', mutantOutput: '' } as Proof;
+    });
+    const publish = vi.fn().mockResolvedValue({ skipped: 'PUBLISH not set' });
+    const agents = { prove, publish };
+
+    const deps1 = createFakeDeps({ agents, cfg: { maxCycles: 1 } });
+    const checkpointFile = await createIssue3Resume('publish', deps1);
+    const deps2 = createFakeDeps({ agents, checkpoints: new CheckpointStore(checkpointFile), cfg: { maxCycles: 1 } });
+
+    const checkpoint = await runNight(deps2);
+
+    expect(checkpoint.phase).toBe('done');
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(proveSawFile?.exists).toBe(true);
+    expect(proveSawFile?.content).toBe(issue3TestCode);
+    await fs.rm(deps1.tempDir, { recursive: true, force: true });
+    await fs.rm(deps2.tempDir, { recursive: true, force: true });
+  });
+
+  it('issue #3: resume at publish with a failing re-proof does not publish and parks the mutant', async () => {
+    const prove = vi.fn().mockResolvedValue({
+      passesOnMain: false,
+      failsOnMutant: false,
+      suiteGreenOnMain: true,
+      mainOutput: 'boom',
+      mutantOutput: 'boom',
+    } as Proof);
+    const publish = vi.fn().mockResolvedValue({ skipped: 'PUBLISH not set' });
+    const agents = { prove, publish };
+
+    const deps1 = createFakeDeps({ agents, cfg: { maxCycles: 1 } });
+    const checkpointFile = await createIssue3Resume('publish', deps1);
+    const deps2 = createFakeDeps({ agents, checkpoints: new CheckpointStore(checkpointFile), cfg: { maxCycles: 1 } });
+
+    const checkpoint = await runNight(deps2);
+
+    expect(checkpoint.phase).toBe('done');
+    // The re-run proof failed: publish() must NOT be called.
+    expect(publish).not.toHaveBeenCalled();
+    // The mutant is parked and the failure is logged.
+    expect(checkpoint.stats.parked).toBe(1);
+    const events = await deps2.log(checkpoint.runId).readAll();
+    expect(events.some(e => e.type === 'mutant_parked' || e.type === 'test_failed_proof')).toBe(true);
+    await fs.rm(deps1.tempDir, { recursive: true, force: true });
+    await fs.rm(deps2.tempDir, { recursive: true, force: true });
+  });
+
   it('budget stop - stops when ledger cannot spend 0.05', async () => {
     const agents = {
       scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
