@@ -381,10 +381,18 @@ describe('runNight', () => {
 
     const checkpoint = await runNight(deps);
 
-    expect(checkpoint.phase).toBe('done');
+    // Graceful stop (GitHub issue #2): the loop stops at the signal, logs a
+    // dedicated run_stopped event, and saves a resumable checkpoint instead
+    // of finalizing the run.
     expect(cycles).toBe(2);
+    expect(checkpoint.phase).not.toBe('done');
+    const savedCheckpoint = await deps.checkpoints.load();
+    expect(savedCheckpoint).toBeDefined();
+    expect(savedCheckpoint!.phase).not.toBe('done');
     const events = await deps.log(checkpoint.runId).readAll();
-    expect(events.some(e => e.type === 'budget_stop' && e.data.reason === 'stop_signal')).toBe(true);
+    expect(events.some(e => e.type === 'run_stopped' && e.data.reason === 'stop_signal')).toBe(true);
+    expect(events.some(e => e.type === 'budget_stop' && e.data.reason === 'stop_signal')).toBe(false);
+    expect(events.some(e => e.type === 'run_finished')).toBe(false);
     await fs.rm(deps.tempDir, { recursive: true, force: true });
   });
 
