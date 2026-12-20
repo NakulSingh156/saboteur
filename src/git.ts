@@ -49,6 +49,13 @@ export class Git {
     return res.code === 0;
   }
 
+  async canApplyPatch(cwd: string, patch: string, reverse: boolean = false): Promise<boolean> {
+    const args = ['apply', '--check'];
+    if (reverse) args.push('-R');
+    const res = await this.exec('git', args, { cwd, input: patch });
+    return res.code === 0;
+  }
+
   async fixCommits(srcDir: string, limit: number): Promise<{ sha: string; subject: string }[]> {
     const res = await this.exec(
       'git',

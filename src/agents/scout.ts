@@ -40,6 +40,14 @@ export async function scout(deps: {
       const patch = await deps.git.showPatch(fix.sha, deps.cfg.targetSrcGlob);
       const { files } = parseUnifiedDiff(patch);
       if (files.length === 1 && filePaths.includes(files[0])) {
+        const canApply = typeof deps.git.canApplyPatch === 'function'
+          ? await deps.git.canApplyPatch(deps.cfg.targetRepo, patch, true)
+          : true;
+        if (!canApply) {
+          if (!deps.memory.deadCommits) deps.memory.deadCommits = [];
+          deps.memory.deadCommits.push(fix.sha);
+          continue;
+        }
         deps.usedCommits.add(fix.sha);
         const issues = await deps.sonar.issuesByFile(deps.cfg.sonarProject || '');
         const fileIssues = issues[files[0]]?.length || 0;
