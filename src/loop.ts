@@ -100,7 +100,6 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
     runId = newRunId(clock);
     runLog = deps.log(runId);
     checkpoint = freshCheckpoint(runId, now);
-    await runLog.append(0, 'run_started', { runId });
     await fs.mkdir(cfg.stateDir, { recursive: true });
     await fs.mkdir(join(cfg.stateDir, 'wt'), { recursive: true });
     await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
@@ -307,9 +306,13 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
     return { completed: false, shouldContinue: true };
   }
 
+  let stoppedBySignal = false;
   while (true) {
     if (stopSignal.stopped) {
-      await runLog.append(checkpoint.cycle, 'budget_stop', { reason: 'stop_signal', spentUsd: ledger.spent });
+      // Graceful stop (SIGINT/SIGTERM): log a dedicated event and keep the
+      // checkpoint resumable instead of finalizing the run (GitHub issue #2).
+      await runLog.append(checkpoint.cycle, 'run_stopped', { reason: 'stop_signal', spentUsd: ledger.spent });
+      stoppedBySignal = true;
       break;
     }
 
@@ -565,6 +568,13 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         break;
       }
     }
+  }
+
+  if (stoppedBySignal) {
+    // Save the checkpoint WITHOUT phase 'done' and without writing the morning
+    // report or run_finished, so the next run resumes this same run.
+    await checkpoints.save(checkpoint);
+    return checkpoint;
   }
 
   checkpoint.phase = 'done';

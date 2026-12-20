@@ -15,7 +15,7 @@ Tabs to have open before recording: a terminal in `~/saboteur`, the README, the 
 
 ## Recording notes
 
-- **Which kill to use for pull-the-plug:** a hard kill (`kill -9 <pid>` from a second terminal, or closing the terminal window) resumes correctly. Until [#2](https://github.com/NakulSingh156/saboteur/issues/2) is fixed, **don't use Ctrl+C**: a graceful stop marks the run as done, and the restart begins a new run.
+- **Which kill to use for pull-the-plug:** both work now. Ctrl+C (or SIGTERM) finishes the current phase, logs `run_stopped` and keeps the checkpoint, so `npm run night` resumes the same run. A hard kill (`kill -9 <pid>` from a second terminal, or closing the terminal window) shows the harder case: the process dies mid-phase and the restart resumes from the last saved phase.
 - Find the pid with `pgrep -f "tsx src/cli.ts night"`.
 - Before the live cycle, check the model quota (Gemini's free tier is about 20 requests a day per model). A rate-limit error on camera wastes time; record the live part right after the daily reset.
 - If a live cycle gets killed by the tests (no survivor), cut it and use a recorded one. The Referee's verdict depends on the bug the model chooses.

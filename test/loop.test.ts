@@ -381,10 +381,18 @@ describe('runNight', () => {
 
     const checkpoint = await runNight(deps);
 
-    expect(checkpoint.phase).toBe('done');
+    // Graceful stop (GitHub issue #2): the loop stops at the signal, logs a
+    // dedicated run_stopped event, and saves a resumable checkpoint instead
+    // of finalizing the run.
     expect(cycles).toBe(2);
+    expect(checkpoint.phase).not.toBe('done');
+    const savedCheckpoint = await deps.checkpoints.load();
+    expect(savedCheckpoint).toBeDefined();
+    expect(savedCheckpoint!.phase).not.toBe('done');
     const events = await deps.log(checkpoint.runId).readAll();
-    expect(events.some(e => e.type === 'budget_stop' && e.data.reason === 'stop_signal')).toBe(true);
+    expect(events.some(e => e.type === 'run_stopped' && e.data.reason === 'stop_signal')).toBe(true);
+    expect(events.some(e => e.type === 'budget_stop' && e.data.reason === 'stop_signal')).toBe(false);
+    expect(events.some(e => e.type === 'run_finished')).toBe(false);
     await fs.rm(deps.tempDir, { recursive: true, force: true });
   });
 
@@ -1036,3 +1044,93 @@ describe('test', () => {
     await fs.rm(deps.tempDir, { recursive: true, force: true });
   });
 });
+
+  describe('GitHub issue #2: graceful stop should preserve the run for resume', () => {
+    it('stop signal does not finalize the checkpoint as done; a later runNight with the same CheckpointStore resumes the same run', async () => {
+      // Agents: scout picks a target, saboteur plants a mutant, referee kills it
+      // so each cycle completes normally. The stop signal is raised inside the
+      // second scout call, so the loop breaks out of while(true) on the third
+      // iteration and saves the checkpoint.
+      const mutantId = 'abc123def4';
+      let cycles = 0;
+      const agents = {
+        scout: vi.fn().mockImplementation(async () => {
+          cycles++;
+          if (cycles === 2) {
+            deps.stopSignal.stopped = true;
+          }
+          return { file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 };
+        }),
+        plantMutant: vi.fn().mockResolvedValue({
+          id: mutantId,
+          file: 'src/a.ts',
+          kind: 'synthetic' as const,
+          diff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new',
+          description: 'off-by-one error',
+          costUsd: 0.01,
+        } as Mutant),
+        referee: vi.fn().mockResolvedValue({ verdict: 'killed' as const, durationMs: 100, output: 'FAIL' }),
+      };
+      const deps = createFakeDeps({ agents, cfg: { maxCycles: 10 } });
+
+      // First run: interrupted by a stop signal after the first completed cycle.
+      const stopped = await runNight(deps);
+      const firstRunId = stopped.runId;
+
+      // Bug under test: runNight unconditionally saves the checkpoint with
+      // phase 'done' after breaking out of the loop, so the interrupted run
+      // looks finished and the next night starts a brand new run instead of
+      // resuming this one.
+      const savedCheckpoint = await deps.checkpoints.load();
+      expect(savedCheckpoint).toBeDefined();
+      expect(savedCheckpoint!.phase).not.toBe('done');
+
+      // Second run, same CheckpointStore: must resume the interrupted run.
+      deps.stopSignal.stopped = false; // simulate a fresh night (no pending signal)
+      const resumed = await runNight(deps);
+
+      expect(resumed.runId).toBe(firstRunId);
+      const events = await deps.log(firstRunId).readAll();
+      expect(events.some(e => e.type === 'run_resumed')).toBe(true);
+      expect(events.filter(e => e.type === 'run_started').length).toBe(0);
+
+      await fs.rm(deps.tempDir, { recursive: true, force: true });
+    });
+
+    it('stop signal is logged as its own event type, not budget_stop with reason stop_signal', async () => {
+      // Same setup as above: stop signal raised inside the second scout call.
+      const mutantId = 'abc123def4';
+      let cycles = 0;
+      const agents = {
+        scout: vi.fn().mockImplementation(async () => {
+          cycles++;
+          if (cycles === 2) {
+            deps.stopSignal.stopped = true;
+          }
+          return { file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 };
+        }),
+        plantMutant: vi.fn().mockResolvedValue({
+          id: mutantId,
+          file: 'src/a.ts',
+          kind: 'synthetic' as const,
+          diff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new',
+          description: 'off-by-one error',
+          costUsd: 0.01,
+        } as Mutant),
+        referee: vi.fn().mockResolvedValue({ verdict: 'killed' as const, durationMs: 100, output: 'FAIL' }),
+      };
+      const deps = createFakeDeps({ agents, cfg: { maxCycles: 10 } });
+
+      const checkpoint = await runNight(deps);
+
+      // The fix will add a dedicated 'run_stopped' EventType; until then this
+      // assertion fails, which is the point. The current code logs
+      // budget_stop with reason 'stop_signal', conflating a signal-triggered
+      // stop with a real budget stop.
+      const stopEvents = (await deps.log(checkpoint.runId).readAll())
+        .filter(e => e.type === 'budget_stop' && e.data.reason === 'stop_signal');
+      expect(stopEvents.length).toBe(0);
+
+      await fs.rm(deps.tempDir, { recursive: true, force: true });
+    });
+  });
