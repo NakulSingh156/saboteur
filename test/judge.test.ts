@@ -194,6 +194,7 @@ describe('judge', () => {
     strykerStderr?: string;
     writeReport?: boolean;
     report?: unknown;
+    cfg?: Partial<Config>;
   } = {}) {
     const tempDir = await fs.mkdtemp(join(tmpdir(), `judge-test-${randomUUID()}`));
     const runsDir = join(tempDir, 'runs');
@@ -237,7 +238,7 @@ describe('judge', () => {
       }),
     } as unknown as Git;
 
-    const cfg = makeCfg({ runsDir, stateDir });
+    const cfg = makeCfg({ runsDir, stateDir, ...overrides.cfg });
     const clock = () => new Date('2026-12-17T21-32-14.451Z');
     const cleanup = async () => {
       await fs.rm(tempDir, { recursive: true, force: true });
@@ -251,9 +252,12 @@ describe('judge', () => {
       const result = await judge({ exec: s.exec, git: s.git, cfg: s.cfg }, { withProved: false });
       expect(s.git.addWorktree).toHaveBeenCalledWith(join(s.stateDir, 'wt', 'judge'), 'main');
       expect(s.git.removeWorktree).toHaveBeenCalledWith(join(s.stateDir, 'wt', 'judge'));
-      const addIdx = s.git.addWorktree.mock.invocationCallOrder[0];
-      const removeIdx = s.git.removeWorktree.mock.invocationCallOrder[0];
-      expect(addIdx).toBeLessThan(removeIdx);
+      // Stale worktree removal first, then add, then removal in finally.
+      const addIdx = vi.mocked(s.git.addWorktree).mock.invocationCallOrder[0];
+      const removeIdxs = vi.mocked(s.git.removeWorktree).mock.invocationCallOrder;
+      expect(removeIdxs).toHaveLength(2);
+      expect(removeIdxs[0]).toBeLessThan(addIdx);
+      expect(addIdx).toBeLessThan(removeIdxs[1]);
       expect(result.total).toBeGreaterThan(0);
     } finally {
       await s.cleanup();
@@ -261,7 +265,7 @@ describe('judge', () => {
   });
 
   it('writes stryker.config.json with the configured fields', async () => {
-    const s = await setup();
+    const s = await setup({ cfg: { targetSrcGlob: 'lib' } });
     try {
       await judge({ exec: s.exec, git: s.git, cfg: s.cfg }, { withProved: false });
       const configPath = join(s.stateDir, 'wt', 'judge', 'stryker.config.json');
@@ -270,7 +274,7 @@ describe('judge', () => {
       const config = JSON.parse(raw);
       expect(config.testRunner).toBe('vitest');
       expect(config.plugins).toEqual(['@stryker-mutator/vitest-runner']);
-      expect(config.mutate).toEqual(['src/**/*.ts']);
+      expect(config.mutate).toEqual(['lib/**/*.ts']);
       expect(config.reporters).toEqual(['json']);
       expect(config.jsonReporter.fileName).toBe('reports/mutation.json');
       expect(config.coverageAnalysis).toBe('perTest');
@@ -316,6 +320,22 @@ describe('judge', () => {
     }
   });
 
+  it('reports durationMs as elapsed time, not an epoch timestamp', async () => {
+    const s = await setup();
+    try {
+      const readings = [1000, 4500];
+      let i = 0;
+      const clock = (): Date => new Date(readings[Math.min(i++, readings.length - 1)]);
+      const result = await judge(
+        { exec: s.exec, git: s.git, cfg: s.cfg, clock },
+        { withProved: false }
+      );
+      expect(result.durationMs).toBe(3500);
+    } finally {
+      await s.cleanup();
+    }
+  });
+
   it('copies proved tests into the worktree and counts them when withProved and runId are set', async () => {
     const s = await setup({ provedTests: ['m1.test.ts', 'm2.test.ts'] });
     try {
@@ -328,6 +348,22 @@ describe('judge', () => {
       expect(await fs.readFile(dest, 'utf8')).toContain('export const m1_test_ts = 1;');
       expect(await fs.readFile(dest2, 'utf8')).toBeTruthy();
       expect(result.testsAdded).toBe(2);
+    } finally {
+      await s.cleanup();
+    }
+  });
+
+  it('copies and counts only .test.ts files, skipping .diff artifacts in the proved dir', async () => {
+    const s = await setup({ provedTests: ['a.test.ts', 'a.diff', 'b.test.ts'] });
+    try {
+      const result = await judge(
+        { exec: s.exec, git: s.git, cfg: s.cfg },
+        { runId: s.runId, withProved: true }
+      );
+      expect(result.testsAdded).toBe(2);
+      const dest = join(s.stateDir, 'wt', 'judge', 'test', 'saboteur');
+      const names = await fs.readdir(dest);
+      expect(names.sort()).toEqual(['a.test.ts', 'b.test.ts']);
     } finally {
       await s.cleanup();
     }
