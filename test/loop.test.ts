@@ -1222,7 +1222,9 @@ describe('test', () => {
       expect(resumed.runId).toBe(firstRunId);
       const events = await deps.log(firstRunId).readAll();
       expect(events.some(e => e.type === 'run_resumed')).toBe(true);
-      expect(events.filter(e => e.type === 'run_started').length).toBe(0);
+      // The resumed invocation must not log a second run_started; the one
+      // run_started in the log belongs to the initial fresh run.
+      expect(events.filter(e => e.type === 'run_started').length).toBe(1);
 
       await fs.rm(deps.tempDir, { recursive: true, force: true });
     });
@@ -1264,3 +1266,97 @@ describe('test', () => {
       await fs.rm(deps.tempDir, { recursive: true, force: true });
     });
   });
+
+describe('run_started logging (regression)', () => {
+  it('fresh runNight (no checkpoint) writes run_started with the run id as the FIRST event', async () => {
+    const mutantId = 'abc123def4';
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockResolvedValue({
+        id: mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic' as const,
+        diff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new',
+        description: 'off-by-one error',
+        costUsd: 0.01,
+      } as Mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'killed' as const, durationMs: 100, output: 'FAIL' }),
+    };
+    const deps = createFakeDeps({ agents, cfg: { maxCycles: 1 } });
+
+    const checkpoint = await runNight(deps);
+    expect(checkpoint.phase).toBe('done');
+
+    const events = await deps.log(checkpoint.runId).readAll();
+    const started = events.find(e => e.type === 'run_started');
+    expect(started).toBeDefined();
+    expect(started!.data.runId).toBe(checkpoint.runId);
+    expect(events[0].type).toBe('run_started');
+
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  it('resumed runNight does NOT write a second run_started; it writes run_resumed', async () => {
+    const mutantId = 'abc123def4';
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockResolvedValue({
+        id: mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic' as const,
+        diff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new',
+        description: 'off-by-one error',
+        costUsd: 0.01,
+      } as Mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'survived' as const, durationMs: 100, output: 'PASS' }),
+      hunt: vi.fn().mockResolvedValue({
+        testPath: 'test/saboteur/abc123def4.test.ts',
+        code: `import { describe, it, expect } from 'vitest';\nimport { foo } from '../../src/a';\n\ndescribe('test', () => {\n  it('works', () => { expect(foo()).toBe(1); });\n});`,
+        costUsd: 0.01,
+      }),
+      prove: vi.fn().mockResolvedValue({
+        passesOnMain: true,
+        failsOnMutant: true,
+        suiteGreenOnMain: true,
+        mainOutput: '',
+        mutantOutput: '',
+      } as Proof),
+      publish: vi.fn().mockResolvedValue({ skipped: 'PUBLISH not set' }),
+    };
+
+    // First run: create a checkpoint at hunt phase so the next runNight resumes.
+    const deps1 = createFakeDeps({ agents });
+    const checkpointFile = join(deps1.cfg.stateDir, 'checkpoint.json');
+    await fs.mkdir(deps1.cfg.stateDir, { recursive: true });
+    await fs.writeFile(checkpointFile, JSON.stringify({
+      runId: '20240115-103000',
+      startedAt: '2024-01-15T10:30:00.000Z',
+      cycle: 1,
+      phase: 'hunt',
+      spentUsd: 0.02,
+      current: {
+        mutantId,
+        file: 'src/a.ts',
+        kind: 'synthetic',
+        diff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new',
+        description: 'off-by-one error',
+        attempts: 1,
+      },
+      stats: { planted: 1, killed: 0, survived: 0, proved: 0, parked: 0, prs: 0 },
+    }, null, 2));
+
+    // Second run: resume the existing run.
+    const deps2 = createFakeDeps({ agents, checkpoints: new CheckpointStore(checkpointFile) });
+    const checkpoint = await runNight(deps2);
+
+    expect(checkpoint.phase).toBe('done');
+    expect(checkpoint.runId).toBe('20240115-103000');
+
+    const events = await deps2.log(checkpoint.runId).readAll();
+    expect(events.some(e => e.type === 'run_resumed')).toBe(true);
+    expect(events.filter(e => e.type === 'run_started')).toHaveLength(0);
+
+    await fs.rm(deps1.tempDir, { recursive: true, force: true });
+    await fs.rm(deps2.tempDir, { recursive: true, force: true });
+  });
+});
