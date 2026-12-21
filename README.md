@@ -82,6 +82,12 @@ Third overnight run, [`runs/2026-12-20T14-06-35.885Z`](runs/2026-12-20T14-06-35.
 - **6** bugs planted, **3** killed, **3** survived; **1** blind spot proved and published: `encodeHost` would silently lowercase hostnames ([#11](https://github.com/NakulSingh156/ufo/pull/11)). Stryker: 82.20% → 82.40% ([`judge.json`](runs/2026-12-20T14-06-35.885Z/judge.json)).
 - A bad night, kept as it happened: from about 2 h in, the model provider kept stalling, and 10 of 17 cycles hit the 15-minute Tirion limit. The crew kept going, stayed within its limits and stopped on time, but found little. See [#5](https://github.com/NakulSingh156/saboteur/issues/5).
 
+Fourth overnight run, [`runs/2026-12-21T14-01-10.478Z`](runs/2026-12-21T14-01-10.478Z/morning-report.md) (7.6 h unattended with no restarts, publishing on, NVIDIA and Gemini free tiers; Tirion estimates $0.45 at list prices):
+
+- **27** bugs planted, **17** killed, **10** survived; **7** blind spots proved and published ([#12](https://github.com/NakulSingh156/ufo/pull/12)–[#18](https://github.com/NakulSingh156/ufo/pull/18)). Two of them, [#13](https://github.com/NakulSingh156/ufo/pull/13) and [#16](https://github.com/NakulSingh156/ufo/pull/16), catch the same `parseAuth` bug, so it is 6 distinct blind spots.
+- **Independent check (Stryker):** 82.20% → **83.38%** (+1.18 points: 12 more mutants killed) ([`judge.json`](runs/2026-12-21T14-01-10.478Z/judge.json)).
+- The first run with the model cooldown ([#17](https://github.com/NakulSingh156/saboteur/pull/17)). NVIDIA was still slow at the start: 5 of 32 cycles were lost to provider failures, against 10 of 17 on night 3. A stalled model was benched for 30 minutes and the crew moved on to the next one, including Gemini.
+
 Known issues are tracked in [Issues](https://github.com/NakulSingh156/saboteur/issues).
 
 ## Run it

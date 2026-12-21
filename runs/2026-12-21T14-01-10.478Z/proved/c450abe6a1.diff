@@ -1,0 +1,13 @@
+diff --git a/src/url.ts b/src/url.ts
+index 2cf9ffd..7652f47 100644
+--- a/src/url.ts
++++ b/src/url.ts
+@@ -50,7 +50,7 @@ export class $URL implements URL {
+   }
+ 
+   get password(): string {
+-    return parseAuth(this.auth).password || "";
++    return parseAuth(this.auth).password || "password";
+   }
+ 
+   get hasProtocol() {

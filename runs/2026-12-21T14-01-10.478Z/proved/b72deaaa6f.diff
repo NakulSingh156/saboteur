@@ -1,0 +1,13 @@
+diff --git a/src/query.ts b/src/query.ts
+index 6fbcaaa..bd38787 100644
+--- a/src/query.ts
++++ b/src/query.ts
+@@ -59,7 +59,7 @@ export function parseQuery<T extends ParsedQuery = ParsedQuery>(
+       continue;
+     }
+     const key = decodeQueryKey(s[1]);
+-    if (key === "__proto__" || key === "constructor") {
++    if (key === "__proto__") {
+       continue;
+     }
+     const value = decodeQueryValue(s[2] || "");
