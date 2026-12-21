@@ -17,6 +17,8 @@ export interface Config {
   hunterAttempts: number;
   tirionBin: string;
   tirionTimeoutS: number;
+  /** Tirion timeout for the Saboteur; defaults to tirionTimeoutS. */
+  saboteurTimeoutS?: number;
   publish: boolean;
   targetPrRepo?: string;
   runsDir: string;
@@ -64,6 +66,7 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
     hunterAttempts: getNum('HUNTER_ATTEMPTS', 2),
     tirionBin: env['TIRION_BIN'] || 'tirion',
     tirionTimeoutS: getNum('TIRION_TIMEOUT_S', 420),
+    saboteurTimeoutS: getNum('SABOTEUR_TIMEOUT_S', getNum('TIRION_TIMEOUT_S', 420)),
     publish,
     targetPrRepo,
     runsDir: resolve(cwd, env['RUNS_DIR'] || 'runs'),

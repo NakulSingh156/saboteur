@@ -56,7 +56,7 @@ export async function plantMutant(
         cwd: deps.worktree,
         mode: "build",
         models: modelChain,
-        timeoutS: deps.cfg.tirionTimeoutS,
+        timeoutS: deps.cfg.saboteurTimeoutS ?? deps.cfg.tirionTimeoutS,
         label: `saboteur-${target.file}`,
       });
 
