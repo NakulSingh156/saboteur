@@ -54,10 +54,10 @@ flowchart LR
 
 ## Results so far
 
-From the first overnight run, [`runs/2026-12-17T21-32-14.451Z`](runs/2026-12-17T21-32-14.451Z/morning-report.md) (7.5 h, 104 cycles):
+From the first overnight run, [`runs/2026-12-17T21-32-14.451Z`](runs/2026-12-17T21-32-14.451Z/morning-report.md) (7.5 h, 104 cycles; restarted by hand twice early on, so its longest hands-off stretch is 6.3 h):
 
 - **31** bugs planted, **20** killed by the existing suite, **11** survived. Test-suite strength: **64.5%**.
-- **5** blind spots proved with new tests, for example:
+- **5** blind spots proved with new tests. Four have their test and bug saved in `proved/`; the fifth (`3ed3a636f1`) was proved before saving existed, so it can't be re-checked. For example:
   - `withBase("/admin?redirect=x", "/admin")` would silently become `/admin/admin?redirect=x`.
   - A one-character query string would be dropped from `$URL.search`.
   - Dotfiles such as `/path/.env` would stop being recognised as file names in strict mode.
@@ -68,7 +68,7 @@ Live PR check, [`runs/2026-12-18T12-03-17.871Z`](runs/2026-12-18T12-03-17.871Z/m
 - [NakulSingh156/ufo#1](https://github.com/NakulSingh156/ufo/pull/1): `toASCII` mis-encodes characters whose leading surrogate is exactly `0xDBFF` (`src/punycode.ts`).
 - [NakulSingh156/ufo#2](https://github.com/NakulSingh156/ufo/pull/2): a one-character query string disappears from `$URL.search` (`src/url.ts`).
 
-Second overnight run, [`runs/2026-12-18T21-27-38.921Z`](runs/2026-12-18T21-27-38.921Z/morning-report.md) (7.5 h unattended, 62 cycles, publishing on, $0.16 of free-tier credit):
+Second overnight run, [`runs/2026-12-18T21-27-38.921Z`](runs/2026-12-18T21-27-38.921Z/morning-report.md) (7.5 h unattended with no restarts, 62 cycles, publishing on, $0.16 of free-tier credit):
 
 - **45** bugs planted, **32** killed, **13** survived. Test-suite strength: **71.1%**.
 - **8** blind spots proved, and the crew opened **8 PRs** on its own ([#3](https://github.com/NakulSingh156/ufo/pull/3) to [#10](https://github.com/NakulSingh156/ufo/pull/10)). Every check on all of them passes. For example:
@@ -86,7 +86,7 @@ Known issues are tracked in [Issues](https://github.com/NakulSingh156/saboteur/i
 
 ## Run it
 
-You need Node 22.18+, git, the `tirion` CLI signed in to a model provider, and a local clone of the target repo with its dependencies installed. Linux or macOS is supported; Windows is not yet (see [#4](https://github.com/NakulSingh156/saboteur/issues/4)).
+You need Node 22.18+, git, the `tirion` CLI signed in to a model provider, and a local clone of the target repo with its dependencies installed. It runs on Linux and macOS, and on Windows inside WSL2 (Ubuntu): night 3 ran that way. Native Windows is not supported, because the crew relies on POSIX process groups and symlinked worktrees ([#4](https://github.com/NakulSingh156/saboteur/issues/4)).
 
 ```bash
 git clone https://github.com/NakulSingh156/saboteur && cd saboteur
