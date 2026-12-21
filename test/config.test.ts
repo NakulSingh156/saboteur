@@ -24,6 +24,17 @@ describe('loadConfig', () => {
     expect(cfg.targetFormatCmd).toBeUndefined();
   });
 
+  it('defaults saboteurTimeoutS to the Tirion timeout', () => {
+    expect(loadConfig({ TARGET_REPO: '/tmp/repo' }, '/cwd').saboteurTimeoutS).toBe(420);
+    expect(loadConfig({ TARGET_REPO: '/tmp/repo', TIRION_TIMEOUT_S: '900' }, '/cwd').saboteurTimeoutS).toBe(900);
+  });
+
+  it('reads SABOTEUR_TIMEOUT_S', () => {
+    const cfg = loadConfig({ TARGET_REPO: '/tmp/repo', TIRION_TIMEOUT_S: '900', SABOTEUR_TIMEOUT_S: '300' }, '/cwd');
+    expect(cfg.saboteurTimeoutS).toBe(300);
+    expect(cfg.tirionTimeoutS).toBe(900);
+  });
+
   it('should parse TARGET_FORMAT_CMD as JSON array', () => {
     const env = { TARGET_REPO: '/tmp/repo', TARGET_FORMAT_CMD: '["npx","prettier","--write"]' };
     const cfg = loadConfig(env, '/cwd');

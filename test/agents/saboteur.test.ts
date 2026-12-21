@@ -125,6 +125,18 @@ index abc..def 100644
     }
   });
 
+  it("uses the Saboteur timeout when set, else the Tirion timeout", async () => {
+    mockGit = createGitMock({ diff: vi.fn().mockResolvedValue(singleFileDiff) });
+
+    mockTirion = createTirionMock(okTirionResult);
+    await plantMutant({ tirion: mockTirion, git: mockGit, cfg: { ...mockCfg, saboteurTimeoutS: 300 }, worktree }, syntheticTarget, mockMemory);
+    expect(vi.mocked(mockTirion).mock.calls[0][0].timeoutS).toBe(300);
+
+    mockTirion = createTirionMock(okTirionResult);
+    await plantMutant({ tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree }, syntheticTarget, mockMemory);
+    expect(vi.mocked(mockTirion).mock.calls[0][0].timeoutS).toBe(600);
+  });
+
   it("tirion failure -> rejected", async () => {
     mockTirion = createTirionMock({
       ok: false,
