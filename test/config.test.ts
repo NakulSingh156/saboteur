@@ -9,14 +9,13 @@ describe('loadConfig', () => {
     expect(cfg.targetRepo).toBe('/tmp/repo');
     expect(cfg.maxRunUsd).toBe(2);
     expect(cfg.models.saboteur).toEqual([
-      'nvidia:nvidia/nemotron-3-ultra-550b-a55b',
+      'nvidia:qwen/qwen4-35b-a3b',
       'nvidia:minimaxai/minimax-m3.1-flash',
       'google:gemini-3.1-flash-lite',
     ]);
     expect(cfg.models.hunter).toEqual([
-      'nvidia:nvidia/nemotron-3-ultra-550b-a55b',
-      'nvidia:moonshotai/kimi-k3.1-pro',
       'nvidia:qwen/qwen4-35b-a3b',
+      'nvidia:moonshotai/kimi-k3.1-pro',
       'google:gemini-3.1-flash-lite',
     ]);
     expect(cfg.tirionTimeoutS).toBe(420);

@@ -57,8 +57,8 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
     sonarProject: env['SONAR_TARGET_PROJECT'],
     sonarToken: env['SONAR_TOKEN'],
     models: {
-      saboteur: env['SABOTEUR_MODELS']?.split(',') || ['nvidia:nvidia/nemotron-3-ultra-550b-a55b', 'nvidia:minimaxai/minimax-m3.1-flash', 'google:gemini-3.1-flash-lite'],
-      hunter: env['HUNTER_MODELS']?.split(',') || ['nvidia:nvidia/nemotron-3-ultra-550b-a55b', 'nvidia:moonshotai/kimi-k3.1-pro', 'nvidia:qwen/qwen4-35b-a3b', 'google:gemini-3.1-flash-lite'],
+      saboteur: env['SABOTEUR_MODELS']?.split(',') || ['nvidia:qwen/qwen4-35b-a3b', 'nvidia:minimaxai/minimax-m3.1-flash', 'google:gemini-3.1-flash-lite'],
+      hunter: env['HUNTER_MODELS']?.split(',') || ['nvidia:qwen/qwen4-35b-a3b', 'nvidia:moonshotai/kimi-k3.1-pro', 'google:gemini-3.1-flash-lite'],
     },
     maxRunUsd: getNum('MAX_RUN_USD', 2),
     maxCycles: getNum('MAX_CYCLES', 50),
