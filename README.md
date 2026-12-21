@@ -132,7 +132,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the type check,
 
 ## AI tools used
 
-- **Tirion** (Sonar): the main builder of all the code in `src/` and `test/`, and the model runner inside the crew. Models, free tiers only: NVIDIA-hosted models (Nemotron, Kimi, MiniMax, Qwen) by default, with Google Gemini flash as the fallback.
+- **Tirion** (Sonar): the main builder of all the code in `src/` and `test/`, and the model runner inside the crew. Models, free tiers only: NVIDIA-hosted models (Qwen, MiniMax, Kimi) by default, with Google Gemini flash as the fallback.
 - **Omega** (Future AGI): agent runtime and supervisor.
 - **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script. One exception to "Tirion writes the code": the model cooldown in [`src/tirion.ts`](src/tirion.ts) ([#17](https://github.com/NakulSingh156/saboteur/pull/17)) was written by Claude, because on 21 Dec the NVIDIA models Tirion runs on were too degraded to use (over 10 minutes for a one-character edit).
 
