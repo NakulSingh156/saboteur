@@ -77,6 +77,11 @@ Second overnight run, [`runs/2026-12-18T21-27-38.921Z`](runs/2026-12-18T21-27-38
   - Usernames and passwords with `@` or `:` would be written raw into `href`, corrupting the URL ([#7](https://github.com/NakulSingh156/ufo/pull/7)).
 - **Independent check (Stryker):** adding this night's 8 proved tests raises ufo's Stryker mutation score from **82.20%** to **84.17%** (+1.97 points: 20 more mutants killed, 11 previously untested mutants now covered). See [`judge.json`](runs/2026-12-18T21-27-38.921Z/judge.json). Stryker is a separate tool with its own mutants, so this checks the crew's numbers from outside.
 
+Third overnight run, [`runs/2026-12-20T14-06-35.885Z`](runs/2026-12-20T14-06-35.885Z/morning-report.md) (8 h unattended, publishing on, NVIDIA free tier, $0 spent):
+
+- **6** bugs planted, **3** killed, **3** survived; **1** blind spot proved and published: `encodeHost` would silently lowercase hostnames ([#11](https://github.com/NakulSingh156/ufo/pull/11)). Stryker: 82.20% → 82.40% ([`judge.json`](runs/2026-12-20T14-06-35.885Z/judge.json)).
+- A bad night, kept as it happened: from about 2 h in, the model provider kept stalling, and 10 of 17 cycles hit the 15-minute Tirion limit. The crew kept going, stayed within its limits and stopped on time, but found little. See [#5](https://github.com/NakulSingh156/saboteur/issues/5).
+
 Known issues are tracked in [Issues](https://github.com/NakulSingh156/saboteur/issues).
 
 ## Run it

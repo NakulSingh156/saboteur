@@ -1,0 +1,11 @@
+diff --git a/src/encoding.ts b/src/encoding.ts
+index 0708453..bfe8dc2 100644
+--- a/src/encoding.ts
++++ b/src/encoding.ts
+@@ -172,5 +172,6 @@ export function decodeQueryValue(text: string): string {
+  * @group encoding_utils
+  */
+ export function encodeHost(name = "") {
++  return toASCII(name.toLowerCase());
+   return toASCII(name);
+ }
