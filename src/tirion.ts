@@ -178,7 +178,7 @@ export function createOmegaTirionRunner(opts: {
     const t = now();
     const ready = models.filter((m) => (coolingUntil.get(m) ?? 0) <= t);
     if (ready.length > 0 || models.length === 0) return ready;
-    const earliest = models.reduce((a, b) => (coolingUntil.get(a)! <= coolingUntil.get(b)! ? a : b));
+    const earliest = models.reduce((a, b) => (coolingUntil.get(a)! <= coolingUntil.get(b)! ? a : b), models[0]);
     const waitMs = coolingUntil.get(earliest)! - t;
     await opts.log?.append(0, "models_cooling", { waitMs, models });
     await sleep(waitMs);
