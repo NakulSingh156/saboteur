@@ -1,0 +1,16 @@
+diff --git a/src/url.ts b/src/url.ts
+index 2cf9ffd..39a12bf 100644
+--- a/src/url.ts
++++ b/src/url.ts
+@@ -75,10 +75,7 @@ export class $URL implements URL {
+           p.append(name, v);
+         }
+       } else {
+-        p.append(
+-          name,
+-          typeof value === "string" ? value : JSON.stringify(value),
+-        );
++        p.append(name, typeof value === "string" ? value : "undefined");
+       }
+     }
+     return p;

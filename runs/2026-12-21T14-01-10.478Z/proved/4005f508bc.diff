@@ -1,0 +1,22 @@
+diff --git a/src/parse.ts b/src/parse.ts
+index b2a2e7e..dffba3a 100644
+--- a/src/parse.ts
++++ b/src/parse.ts
+@@ -53,7 +53,7 @@ export function parseURL(input = "", defaultProto?: string): ParsedURL {
+     /^[\s\0]*(blob:|data:|javascript:|vbscript:)(.*)/i,
+   );
+   if (_specialProtoMatch) {
+-    const [, _proto, _pathname = ""] = _specialProtoMatch;
++    const [, _proto = "", _pathname] = _specialProtoMatch;
+     return {
+       protocol: _proto.toLowerCase(),
+       pathname: _pathname,
+@@ -134,7 +134,7 @@ export function parseAuth(input = ""): ParsedAuth {
+   const [username, password] = input.split(":");
+   return {
+     username: decode(username),
+-    password: decode(password),
++    password: decode(password || "password"),
+   };
+ }
+ 

@@ -1,0 +1,13 @@
+diff --git a/src/parse.ts b/src/parse.ts
+index b2a2e7e..09771a6 100644
+--- a/src/parse.ts
++++ b/src/parse.ts
+@@ -134,7 +134,7 @@ export function parseAuth(input = ""): ParsedAuth {
+   const [username, password] = input.split(":");
+   return {
+     username: decode(username),
+-    password: decode(password),
++    password: decode(password || "password"),
+   };
+ }
+ 

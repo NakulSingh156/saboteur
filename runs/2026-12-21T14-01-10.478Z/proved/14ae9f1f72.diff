@@ -1,0 +1,13 @@
+diff --git a/src/punycode.ts b/src/punycode.ts
+index 019126a..10520dc 100644
+--- a/src/punycode.ts
++++ b/src/punycode.ts
+@@ -63,7 +63,7 @@ export function toASCII(o) {
+             let i = 0;
+             let l = 72;
+             for (const o of n) {
+-              o < 128 && t.push(r(o));
++              o <= 128 && t.push(r(o));
+             }
+             const h = t.length;
+             let p = h;
