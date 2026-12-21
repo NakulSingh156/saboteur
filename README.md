@@ -108,7 +108,8 @@ Main settings (all in `.env`; see [`.env.example`](.env.example) for the full li
 |---|---|---|
 | `TARGET_REPO` | (required) | Absolute path of the target clone |
 | `TARGET_TEST_CMD` | `["npx","vitest","run","--reporter=dot"]` | How the Referee runs the suite |
-| `SABOTEUR_MODELS` / `HUNTER_MODELS` | NVIDIA models, then Gemini | Comma-separated `provider:model` fallback chain per agent |
+| `SABOTEUR_MODELS` / `HUNTER_MODELS` | NVIDIA models, then Gemini | Comma-separated `provider:model` fallback chain per agent. A model that stalls (timeout, rate limit, overload) is skipped for 30 minutes. |
+| `TIRION_TIMEOUT_S` / `SABOTEUR_TIMEOUT_S` | 420 / same | Time limit per Tirion call; the Saboteur can have a shorter one |
 | `MAX_CYCLES` / `MAX_HOURS` / `MAX_RUN_USD` | 50 / 8 / 2 | When the night stops |
 | `PUBLISH` | off | Set to `1` to push branches and open PRs on the target |
 | `SONAR_TARGET_PROJECT` / `SONAR_TOKEN` | (optional) | Let the Scout aim at SonarQube issues |
@@ -133,7 +134,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the type check,
 
 - **Tirion** (Sonar): the main builder of all the code in `src/` and `test/`, and the model runner inside the crew. Models, free tiers only: NVIDIA-hosted models (Nemotron, Kimi, MiniMax, Qwen) by default, with Google Gemini flash as the fallback.
 - **Omega** (Future AGI): agent runtime and supervisor.
-- **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script.
+- **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script. One exception to "Tirion writes the code": the model cooldown in [`src/tirion.ts`](src/tirion.ts) ([#17](https://github.com/NakulSingh156/saboteur/pull/17)) was written by Claude, because on 21 Dec the NVIDIA models Tirion runs on were too degraded to use (over 10 minutes for a one-character edit).
 
 ## Repo layout
 
