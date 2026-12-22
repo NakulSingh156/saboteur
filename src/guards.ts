@@ -53,6 +53,36 @@ export function checkMutantDiff(diff: string, srcDir: string, maxChangedLines: n
   return { ok: true, files, addedLines: added, removedLines: removed };
 }
 
+/**
+ * The lines a diff adds, with whitespace collapsed. Lines shorter than
+ * minLength (such as a lone `}`) are ignored: they say nothing about the bug.
+ */
+export function addedLines(diff: string, minLength = 10): string[] {
+  return diff
+    .split('\n')
+    .filter((l) => l.startsWith('+') && !l.startsWith('+++'))
+    .map((l) => l.slice(1).replace(/\s+/g, ' ').trim())
+    .filter((l) => l.length >= minLength);
+}
+
+/**
+ * The id of an already-proved mutant that this diff repeats, or null.
+ * A repeat is a change to the same file that adds one of the same lines
+ * (GitHub issue #22: ids differ when the diffs are not byte-identical).
+ */
+export function findDuplicate(diff: string, proved: { id: string; diff: string }[]): string | null {
+  const files = parseUnifiedDiff(diff).files;
+  if (files.length !== 1) return null;
+  const lines = new Set(addedLines(diff));
+  if (lines.size === 0) return null;
+  for (const p of proved) {
+    const pFiles = parseUnifiedDiff(p.diff).files;
+    if (pFiles.length !== 1 || pFiles[0] !== files[0]) continue;
+    if (addedLines(p.diff).some((l) => lines.has(l))) return p.id;
+  }
+  return null;
+}
+
 export function checkHunterTest(code: string, srcDir: string): { ok: boolean; reason?: string } {
   if (!code.includes('import')) return { ok: false, reason: 'Missing imports' };
   if (!code.includes('from "vitest"') && !code.includes("from 'vitest'")) return { ok: false, reason: 'Must import from "vitest"' };
