@@ -1,0 +1,13 @@
+diff --git a/src/url.ts b/src/url.ts
+index 2cf9ffd..c538bac 100644
+--- a/src/url.ts
++++ b/src/url.ts
+@@ -109,7 +109,7 @@ export class $URL implements URL {
+       (this.protocol ? this.protocol + "//" : "") +
+       (auth ? auth + "@" : "") +
+       encodeHost(this.host);
+-    return this.hasProtocol && this.isAbsolute
++    return this.hasProtocol || this.isAbsolute
+       ? originWithAuth + this.fullpath
+       : this.fullpath;
+   }

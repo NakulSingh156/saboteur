@@ -1,0 +1,13 @@
+diff --git a/src/url.ts b/src/url.ts
+index 2cf9ffd..dbe8e81 100644
+--- a/src/url.ts
++++ b/src/url.ts
+@@ -42,7 +42,7 @@ export class $URL implements URL {
+   }
+ 
+   get port(): string {
+-    return parseHost(this.host).port || "";
++    return parseHost(this.host).port || "0";
+   }
+ 
+   get username(): string {

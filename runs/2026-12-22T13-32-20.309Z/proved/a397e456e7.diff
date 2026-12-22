@@ -1,0 +1,18 @@
+diff --git a/src/parse.ts b/src/parse.ts
+index b2a2e7e..ea913ac 100644
+--- a/src/parse.ts
++++ b/src/parse.ts
+@@ -155,10 +155,10 @@ export function parseAuth(input = ""): ParsedAuth {
+  * `port`.
+  */
+ export function parseHost(input = ""): ParsedHost {
+-  const [hostname, port] = (input.match(/([^/:]*):?(\d+)?/) || []).splice(1);
++  const match = input.match(/([^/:]+)(?::(\d+))?/) || [];
+   return {
+-    hostname: decode(hostname),
+-    port,
++    hostname: decode(match[1] || ""),
++    port: match[2],
+   };
+ }
+ 
