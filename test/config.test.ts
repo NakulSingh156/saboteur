@@ -14,11 +14,13 @@ describe('loadConfig', () => {
       'nvidia:qwen/qwen4-35b-a3b',
       'nvidia:minimaxai/minimax-m3.1-flash',
       'google:gemini-3.1-flash-lite',
+      'google:gemini-3.5-flash-lite',
     ]);
     expect(cfg.models.hunter).toEqual([
       'nvidia:qwen/qwen4-35b-a3b',
       'nvidia:moonshotai/kimi-k3.1-pro',
       'google:gemini-3.1-flash-lite',
+      'google:gemini-3.5-flash-lite',
     ]);
     expect(cfg.tirionTimeoutS).toBe(420);
     expect(cfg.targetPrRepo).toBeUndefined();
