@@ -1,0 +1,13 @@
+diff --git a/src/utils.ts b/src/utils.ts
+index ea98aba..5e3eba5 100644
+--- a/src/utils.ts
++++ b/src/utils.ts
+@@ -26,7 +26,7 @@ const JOIN_LEADING_SLASH_RE = /^\.?\//;
+  * @group utils
+  */
+ export function isRelative(inputString: string) {
+-  return ["./", "../"].some((string_) => inputString.startsWith(string_));
++  return ["./", "../"].some((string_) => inputString.includes(string_));
+ }
+ 
+ export interface HasProtocolOptions {

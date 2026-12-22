@@ -89,11 +89,24 @@ Fourth overnight run, [`runs/2026-12-21T14-01-10.478Z`](runs/2026-12-21T14-01-10
 - The first run with the model cooldown ([#17](https://github.com/NakulSingh156/saboteur/pull/17)). NVIDIA was still slow at the start, and Gemini ran out of free quota near the end: 3 of 32 cycles were lost to provider failures, against 10 of 17 on night 3. A stalled model was benched for 30 minutes and the crew moved on to the next one, including Gemini.
 - About 2.6 h of this night went on waiting for a model to come back. Part of that was our own bug: after every model had failed, the Saboteur tried the same chain again, and a model that was out of quota for the day was still retried every 30 minutes. Fixed in [#33](https://github.com/NakulSingh156/saboteur/pull/33).
 
+Fifth overnight run, [`runs/2026-12-22T13-32-20.309Z`](runs/2026-12-22T13-32-20.309Z/morning-report.md) (7.7 h, publishing on, NVIDIA and Gemini free tiers; Tirion estimates $1.31 at list prices; restarted by hand twice, so its longest hands-off stretch is 3.2 h):
+
+- **19** bugs planted, **6** killed, **13** survived; **9** tests proved and published ([#19](https://github.com/NakulSingh156/ufo/pull/19)–[#27](https://github.com/NakulSingh156/ufo/pull/27)), the most of any night. [#26](https://github.com/NakulSingh156/ufo/pull/26) and [#27](https://github.com/NakulSingh156/ufo/pull/27) catch the same `parseHost` bug, written in two ways that the duplicate check does not recognise as one, so they stand for **8** different blind spots. For example:
+  - A `+` in a path would silently become a space when decoded ([#21](https://github.com/NakulSingh156/ufo/pull/21)).
+  - `isRelative` would call `foo/bar/../baz` relative, although it starts with neither `./` nor `../` ([#23](https://github.com/NakulSingh156/ufo/pull/23)).
+  - `$URL.port` would be `"0"` instead of empty when the URL has no port ([#22](https://github.com/NakulSingh156/ufo/pull/22)).
+- **Independent check (Stryker):** 82.20% → **83.58%** (+1.38 points: 14 more mutants killed) ([`judge.json`](runs/2026-12-22T13-32-20.309Z/judge.json)).
+- All 9 were proved with the first test the Hunter finished. The other 4 survivors were given up after two tests each that did not catch the bug.
+- In the description of [#25](https://github.com/NakulSingh156/ufo/pull/25) the model has the change backwards: the bug replaced `&&` with `||`, not the other way round. The diff and the test are correct.
+- A hard night for the models: NVIDIA failed 28 of 31 calls (one of them stopped by hand at the first restart) and took 3.6 h doing so, and 15 of 39 cycles were lost to provider failures. The first restart (after 2.6 h) put Gemini first; the second moved to the fix for connection drops ([#39](https://github.com/NakulSingh156/saboteur/pull/39)). Both Gemini models were out of free quota by 00:56 IST, and nothing more was proved in the last 1.8 h.
+
+**All runs together:** with the tests from all 26 open crew PRs, ufo's Stryker score goes from **82.20%** to **87.61%** (+5.41 points: 55 more mutants caught, and `src/encoding.ts` reaches 100%). Measured on 23 Dec with the same judge ([`judge-all-prs.json`](runs/judge-all-prs.json)).
+
 Known issues are tracked in [Issues](https://github.com/NakulSingh156/saboteur/issues).
 
 ## Run it
 
-You need Node 22.18+, git, the `tirion` CLI signed in to a model provider, and a local clone of the target repo with its dependencies installed. It runs on Linux and macOS, and on Windows inside WSL2 (Ubuntu): nights 3 and 4 ran that way. Native Windows is not supported, because the crew relies on POSIX process groups and symlinked worktrees ([#4](https://github.com/NakulSingh156/saboteur/issues/4)).
+You need Node 22.18+, git, the `tirion` CLI signed in to a model provider, and a local clone of the target repo with its dependencies installed. It runs on Linux and macOS, and on Windows inside WSL2 (Ubuntu): nights 3 to 5 ran that way. Native Windows is not supported, because the crew relies on POSIX process groups and symlinked worktrees ([#4](https://github.com/NakulSingh156/saboteur/issues/4)).
 
 ```bash
 git clone https://github.com/NakulSingh156/saboteur && cd saboteur

@@ -1,0 +1,13 @@
+diff --git a/src/parse.ts b/src/parse.ts
+index b2a2e7e..23a7b6e 100644
+--- a/src/parse.ts
++++ b/src/parse.ts
+@@ -131,7 +131,7 @@ export function parsePath(input = ""): ParsedPath {
+  * @returns An object with two properties: username and password.
+  */
+ export function parseAuth(input = ""): ParsedAuth {
+-  const [username, password] = input.split(":");
++  const [username, password] = input.split(/:(.*)/);
+   return {
+     username: decode(username),
+     password: decode(password),

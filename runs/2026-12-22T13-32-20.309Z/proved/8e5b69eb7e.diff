@@ -1,0 +1,13 @@
+diff --git a/src/query.ts b/src/query.ts
+index 6fbcaaa..07c4491 100644
+--- a/src/query.ts
++++ b/src/query.ts
+@@ -54,7 +54,7 @@ export function parseQuery<T extends ParsedQuery = ParsedQuery>(
+     parametersString = parametersString.slice(1);
+   }
+   for (const parameter of parametersString.split("&")) {
+-    const s = parameter.match(/([^=]+)=?(.*)/) || [];
++    const s = parameter.match(/([^=]*)=?(.*)/) || [];
+     if (s.length < 2) {
+       continue;
+     }
