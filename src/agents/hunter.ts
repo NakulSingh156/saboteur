@@ -42,6 +42,7 @@ export async function hunt(
   });
 
   if (!result.ok) {
+    await deps.git.resetHard(deps.worktree);
     return { error: result.error || "Tirion failed", costUsd: result.costUsd };
   }
 
@@ -50,6 +51,7 @@ export async function hunt(
   try {
     code = await readFileFn(`${deps.worktree}/${testPath}`);
   } catch {
+    await deps.git.resetHard(deps.worktree);
     return { error: "Test file not created", costUsd: result.costUsd };
   }
 
