@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { parseResultJson, retryAfterMs, isStall, tirionArgs, createOmegaTirionRunner, parseModelSpec, type TirionRequest } from "../src/tirion.js";
+import { parseResultJson, retryAfterMs, isStall, isConnectionDrop, tirionArgs, createOmegaTirionRunner, parseModelSpec, type TirionRequest } from "../src/tirion.js";
 import { SubagentSupervisor, InMemorySubagentSessionStore, LocalSandbox } from "@future-agi/omega-core";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -107,6 +107,18 @@ describe("isStall", () => {
     expect(isStall(0)).toBe(false);
     expect(isStall(1)).toBe(false);
     expect(isStall(1, "400 Bad Request: invalid tool call")).toBe(false);
+  });
+});
+
+describe("isConnectionDrop", () => {
+  it("recognises a failed lookup of the provider's address", () => {
+    expect(isConnectionDrop("Couldn't reach the provider after retrying: error sending request for url (https://x): dns error: failed to lookup address information: Try again")).toBe(true);
+  });
+
+  it("does not match slow, overloaded or missing errors", () => {
+    expect(isConnectionDrop()).toBe(false);
+    expect(isConnectionDrop("the run's time limit ended it while the provider was being retried: stream reconnect")).toBe(false);
+    expect(isConnectionDrop("503 Service Unavailable")).toBe(false);
   });
 });
 
@@ -267,6 +279,47 @@ describe("createOmegaTirionRunner model cooldown", () => {
     expect(res).toMatchObject({ ok: false, error: "stopped while waiting for a model" });
     expect(sleep).toHaveBeenCalledTimes(1);
     expect(started).toEqual(["A"]);
+  });
+
+  describe("when our own connection drops", () => {
+    const dropJson = '{"outcome":{"status":"failed"},"exit_code":75,"error":"Couldn\'t reach the provider after retrying: dns error: failed to lookup address information: Try again"}';
+    const slept = (sleep: ReturnType<typeof makeRunner>["sleep"]) => sleep.mock.calls.reduce((sum, [ms]) => sum + ms, 0);
+
+    it("asks the same model again after a minute and keeps using it", async () => {
+      const { runner, started, sleep } = makeRunner({ A: [dropJson, okJson], B: [okJson] });
+      const beforeRetry = vi.fn(async () => {});
+      const res = await runner({ ...req(["A", "B"]), beforeRetry });
+      expect(res).toMatchObject({ ok: true, model: "A" });
+      expect(slept(sleep)).toBe(60_000);
+      expect(beforeRetry).toHaveBeenCalledTimes(1);
+      await runner(req(["A", "B"]));
+      expect(started).toEqual(["A", "A", "A"]);
+    });
+
+    it("moves on after two more tries, and skips the model for one minute only", async () => {
+      const { runner, started, advance } = makeRunner({ A: [dropJson, dropJson, dropJson, okJson], B: [okJson] });
+      expect((await runner(req(["A", "B"]))).model).toBe("B");
+      expect(started).toEqual(["A", "A", "A", "B"]);
+      expect((await runner(req(["A", "B"]))).model).toBe("B");
+      advance(60_000);
+      expect((await runner(req(["A", "B"]))).model).toBe("A");
+    });
+
+    it("limits the extra tries per request, not per model", async () => {
+      const { runner, started, sleep } = makeRunner({ A: [dropJson], B: [dropJson] });
+      const res = await runner(req(["A", "B"]));
+      expect(res.ok).toBe(false);
+      expect(started).toEqual(["A", "A", "A", "B"]);
+      expect(slept(sleep)).toBe(120_000);
+    });
+
+    it("a stop request ends the wait and starts no model", async () => {
+      let stopped = false;
+      const { runner, started, sleep } = makeRunner({ A: [dropJson] }, { shouldStop: () => stopped });
+      sleep.mockImplementation(async () => { stopped = true; });
+      expect(await runner(req(["A"]))).toMatchObject({ ok: false, error: "stopped while waiting for a model" });
+      expect(started).toEqual(["A"]);
+    });
   });
 
   it("clears a model's cooldown after it succeeds", async () => {
