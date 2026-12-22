@@ -1,6 +1,5 @@
-import { RunEvent, EventType } from './runlog.js';
-import { Memory, FileStats, survivalRate } from './memory.js';
-import fs from 'fs';
+import { RunEvent } from './runlog.js';
+import { Memory, survivalRate } from './memory.js';
 import path from 'path';
 import { promises as fsp } from 'fs';
 
@@ -19,22 +18,64 @@ export function morningReport(events: RunEvent[], memory: Memory): string {
   const provedEvents = events.filter(e => e.type === 'test_proved');
   const killed = events.filter(e => e.type === 'mutant_killed').length;
   const survived = events.filter(e => e.type === 'mutant_survived').length;
-  const parked = events.filter(e => e.type === 'mutant_parked').length;
+  
+  // Keyed by cycle and mutant: the same bug can be planted again later in the night.
+  const provedPairs = new Set<string>();
+  for (const e of events) {
+    if (e.type === 'test_proved') {
+      const mid = getData<string>(e, 'mutantId');
+      if (mid !== undefined) {
+        provedPairs.add(`${e.cycle}:${mid}`);
+      }
+    }
+  }
+
+  const parkedEvents = events.filter(e => e.type === 'mutant_parked' || e.type === 'test_failed_proof');
+  const seenParkedKeys = new Set<string>();
+  let parked = 0;
+  for (const pe of parkedEvents) {
+    const mid = getData<string>(pe, 'mutantId');
+    if (mid !== undefined) {
+      const key = `${pe.cycle}:${mid}`;
+      if (!provedPairs.has(key) && !seenParkedKeys.has(key)) {
+        seenParkedKeys.add(key);
+        parked++;
+      }
+    } else {
+      if (pe.type === 'mutant_parked') {
+        parked++;
+      }
+    }
+  }
+
   const strength = killed + survived > 0 ? (killed / (killed + survived) * 100).toFixed(1) : '0.0';
 
-  let markdown = `# ${provedEvents.length} silent ways your code could break were found tonight\n\n`;
+  const provedCount = provedEvents.length;
+  let headerText = '';
+  if (provedCount === 1) {
+    headerText = `# 1 silent way your code could break was found tonight`;
+  } else {
+    headerText = `# ${provedCount} silent ways your code could break were found tonight`;
+  }
+
+  let markdown = `${headerText}\n\n`;
   markdown += `### Proved Blind Spots\n\n| File | Bug Sentence | Test Path | PR Link |\n|---|---|---|---|\n`;
 
+  const escapeCell = (val: string | undefined) => {
+    if (!val) return '';
+    return val.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  };
+
   for (const p of provedEvents) {
-    const file = getData<string>(p, 'file') ?? '';
-    const description = getData<string>(p, 'description') ?? '';
-    const testPath = getData<string>(p, 'testPath') ?? '';
-    const mutantId = getData<number>(p, 'mutantId');
+    const file = escapeCell(getData<string>(p, 'file'));
+    const description = escapeCell(getData<string>(p, 'description'));
+    const testPath = escapeCell(getData<string>(p, 'testPath'));
+    const mutantId = getData<string>(p, 'mutantId');
     const pr = mutantId !== undefined
-      ? events.find(e => e.type === 'pr_opened' && getData<number>(e, 'mutantId') === mutantId)
+      ? events.find(e => e.type === 'pr_opened' && getData<string>(e, 'mutantId') === mutantId)
       : undefined;
-    const prUrl = pr ? getData<string>(pr, 'url') : undefined;
-    markdown += `| ${file} | ${description} | ${testPath} | ${prUrl ?? '-'} |\n`;
+    const prUrl = escapeCell(pr ? getData<string>(pr, 'url') : undefined);
+    markdown += `| ${file} | ${description} | ${testPath} | ${prUrl || '-'} |\n`;
   }
 
   markdown += `\nTest-suite strength: ${strength}%\n`;
@@ -50,13 +91,21 @@ export function morningReport(events: RunEvent[], memory: Memory): string {
   if (fileStats.length > 0) {
     markdown += `\n### Top Survival Rates\n\n| File | Survival Rate | Planted | Survived |\n|---|---|---|---|\n`;
     for (const { file, rate, stats } of fileStats) {
-      markdown += `| ${file} | ${(rate * 100).toFixed(1)}% | ${stats.planted} | ${stats.survived} |\n`;
+      const escapedFile = escapeCell(file);
+      markdown += `| ${escapedFile} | ${(rate * 100).toFixed(1)}% | ${stats.planted} | ${stats.survived} |\n`;
     }
   }
 
   // Total spend
-  const spendEvent = events.find(e => e.type === 'gate_status' || e.type === 'budget_stop' || e.type === 'time_stop');
-  const totalSpend = spendEvent ? getData<number>(spendEvent, 'spentUsd') : 0;
+  // Reads the LAST event of any type whose data.spentUsd is a number. Still leave the line out when it is 0/undefined.
+  let totalSpend: number | undefined = undefined;
+  for (const e of events) {
+    const spent = getData<number>(e, 'spentUsd');
+    if (typeof spent === 'number') {
+      totalSpend = spent;
+    }
+  }
+
   if (totalSpend !== undefined && totalSpend > 0) {
     markdown += `\nTotal spend: $${totalSpend.toFixed(4)}\n`;
   }
