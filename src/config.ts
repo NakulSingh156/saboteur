@@ -1,5 +1,6 @@
 import process from 'node:process';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 export interface Config {
   targetRepo: string;
@@ -51,7 +52,7 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
     targetRepo: absTargetRepo,
     targetSrcGlob: env['TARGET_SRC_DIR'] || 'src',
     targetTestCmd: env['TARGET_TEST_CMD'] ? JSON.parse(env['TARGET_TEST_CMD']) : ['npx', 'vitest', 'run', '--reporter=dot'],
-    targetFormatCmd: env['TARGET_FORMAT_CMD'] ? JSON.parse(env['TARGET_FORMAT_CMD']) : undefined,
+    targetFormatCmd: formatCmd(env['TARGET_FORMAT_CMD'], absTargetRepo),
     targetBaseBranch: env['TARGET_BASE_BRANCH'] || 'main',
     sonarUrl: env['SONAR_URL'] || 'https://sonarcloud.io',
     sonarProject: env['SONAR_TARGET_PROJECT'],
@@ -75,4 +76,22 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
       ? JSON.parse(env['STRYKER_CMD'])
       : [resolve(cwd, 'node_modules/.bin/stryker'), 'run'],
   };
+}
+
+const PRETTIER_BIN = 'node_modules/.bin/prettier';
+
+/**
+ * TARGET_FORMAT_CMD wins when set; an empty value or [] turns formatting off.
+ * Unset: use the target's own Prettier if it has one, so published tests
+ * match the target's lint (GitHub issue #21). The path is relative to the
+ * worktree, which links the target's node_modules.
+ */
+function formatCmd(raw: string | undefined, targetRepo: string): string[] | undefined {
+  if (raw !== undefined) {
+    const trimmed = raw.trim();
+    if (trimmed === '') return undefined;
+    const parsed = JSON.parse(trimmed) as string[];
+    return parsed.length > 0 ? parsed : undefined;
+  }
+  return existsSync(join(targetRepo, PRETTIER_BIN)) ? [PRETTIER_BIN, '--write'] : undefined;
 }
