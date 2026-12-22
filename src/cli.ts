@@ -12,6 +12,7 @@ import { RunLog, isValidRunId, RunEvent } from './runlog.js';
 import { buildSeries, renderSvg } from './chart.js';
 import { LoopDeps } from './loop.js';
 import { createOmegaTirionRunner } from './tirion.js';
+import { stopOrphans } from './orphans.js';
 import { SubagentSupervisor, FileSubagentSessionStore, LocalSandbox } from '@future-agi/omega-core';
 
 export interface ParsedCommand {
@@ -105,6 +106,9 @@ export async function buildDeps(cfg: Config, stopSignal: { stopped: boolean }): 
     maxConcurrent: 1,
   });
   await supervisor.sweepStaleSessions('previous process died');
+  // The sweep only updates Omega's records; the processes themselves are still running.
+  const stopped = await stopOrphans(realExec, join(cfg.stateDir, 'wt'));
+  if (stopped > 0) console.log(`stopped ${stopped} Tirion call(s) left over from a crashed run`);
 
   const sandbox = new LocalSandbox(join(cfg.stateDir, 'wt'));
 
