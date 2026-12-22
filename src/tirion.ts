@@ -137,9 +137,20 @@ export function isStall(exitCode: number, error?: string): boolean {
   return STALL_PATTERNS.some((p) => lowerError.includes(p));
 }
 
+/**
+ * Our own connection dropped (e.g. a failed DNS lookup). That says nothing
+ * about the model, so it is asked again shortly instead of being skipped.
+ */
+export function isConnectionDrop(error?: string): boolean {
+  return /couldn't reach the provider|dns error/i.test(error ?? "");
+}
+
 const DEFAULT_COOLDOWN_MS = 30 * 60 * 1000;
 const MIN_COOLDOWN_MS = 60 * 1000;
 const WAIT_SLICE_MS = 5000;
+const DROP_WAIT_MS = 60 * 1000;
+// Per request, so a longer outage can't hold up one cycle for long.
+const MAX_DROP_RETRIES = 2;
 
 function totalCost(attempts: TirionAttempt[]): number | null {
   return attempts.reduce((sum, a) => {
@@ -172,6 +183,13 @@ export function createOmegaTirionRunner(opts: TirionRunnerOpts): TirionRunner {
   const log = (type: "models_cooling" | "model_attempt", data: Record<string, unknown>) =>
     opts.log?.append(opts.log.lastCycle, type, data);
 
+  // Sleeps in slices, so a stop request ends the wait.
+  async function pause(ms: number): Promise<void> {
+    for (let left = ms; left > 0 && !opts.shouldStop?.(); left -= WAIT_SLICE_MS) {
+      await sleep(Math.min(left, WAIT_SLICE_MS));
+    }
+  }
+
   // The models to try for one request, in order. Cooling models are skipped;
   // if all of them are cooling, wait for the first one to come back.
   async function modelsToTry(models: string[], waitForCooldown: boolean): Promise<string[]> {
@@ -182,9 +200,7 @@ export function createOmegaTirionRunner(opts: TirionRunnerOpts): TirionRunner {
     // Never sleep past one normal cooldown, even if the provider asked for hours.
     const waitMs = Math.min(coolingUntil.get(earliest)! - t, cooldownMs);
     await log("models_cooling", { waitMs, models });
-    for (let left = waitMs; left > 0 && !opts.shouldStop?.(); left -= WAIT_SLICE_MS) {
-      await sleep(Math.min(left, WAIT_SLICE_MS));
-    }
+    await pause(waitMs);
     return [earliest];
   }
 
@@ -203,7 +219,9 @@ export function createOmegaTirionRunner(opts: TirionRunnerOpts): TirionRunner {
     const targets = await modelsToTry(req.models, req.waitForCooldown ?? true);
     let lastResult = failed(targets.length === 0 ? "all models are cooling down" : undefined);
 
-    for (const model of targets) {
+    const queue = [...targets];
+    let dropRetries = 0;
+    for (let model = queue.shift(); model !== undefined; model = queue.shift()) {
       if (opts.shouldStop?.()) return failed("stopped while waiting for a model");
       if (attempts.length > 0) await req.beforeRetry?.();
 
@@ -258,7 +276,15 @@ export function createOmegaTirionRunner(opts: TirionRunnerOpts): TirionRunner {
         };
       }
 
-      if (isStall(parsed.exitCode, parsed.error)) {
+      if (isConnectionDrop(parsed.error)) {
+        if (dropRetries < MAX_DROP_RETRIES) {
+          dropRetries++;
+          queue.unshift(model);
+          await pause(DROP_WAIT_MS);
+        } else {
+          coolingUntil.set(model, now() + MIN_COOLDOWN_MS);
+        }
+      } else if (isStall(parsed.exitCode, parsed.error)) {
         coolingUntil.set(model, now() + Math.max(retryAfterMs(parsed.error) ?? cooldownMs, MIN_COOLDOWN_MS));
       }
       lastResult = failed(parsed.error, { text: parsed.text, exitCode: parsed.exitCode, sessionId: parsed.sessionId });
