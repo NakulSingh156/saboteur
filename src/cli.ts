@@ -109,19 +109,32 @@ export async function buildDeps(cfg: Config, stopSignal: { stopped: boolean }): 
 
   const sandbox = new LocalSandbox(join(cfg.stateDir, 'wt'));
 
+  const clock = () => new Date();
+
+  // The runner is built before the run id is known, so it logs to whichever run log was opened last.
+  let runLog: RunLog | undefined;
+  const runnerLog: Pick<RunLog, 'append' | 'lastCycle'> = {
+    append: async (cycle, type, data = {}) =>
+      runLog?.append(cycle, type, data) ?? { ts: clock().toISOString(), runId: '', cycle, type, data },
+    get lastCycle() { return runLog?.lastCycle ?? 0; },
+  };
+
   const tirion = createOmegaTirionRunner({
     bin: cfg.tirionBin,
     supervisor,
     sandbox,
     runId: 'night',
-    log: undefined,
+    log: runnerLog,
+    shouldStop: () => stopSignal.stopped,
   });
 
-  const clock = () => new Date();
   const rng = Math.random;
   const checkpoints = new CheckpointStore(join(cfg.stateDir, 'checkpoint.json'));
   const memoryStore = new MemoryStore(join(cfg.stateDir, 'memory.json'));
-  const log = (runId: string) => new RunLog(cfg.runsDir, runId);
+  const log = (runId: string) => {
+    runLog = new RunLog(cfg.runsDir, runId);
+    return runLog;
+  };
   const listSrcFilesFn = async () => {
     const map = await listSrcFiles(cfg.targetRepo, cfg.targetSrcGlob);
     return Array.from(map.entries()).map(([file, lines]) => ({ file, lines }));

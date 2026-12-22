@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { parseResultJson, isRetryable, isStall, tirionArgs, createOmegaTirionRunner, parseModelSpec, type TirionRequest } from "../src/tirion.js";
+import { parseResultJson, retryAfterMs, isStall, tirionArgs, createOmegaTirionRunner, parseModelSpec, type TirionRequest } from "../src/tirion.js";
 import { SubagentSupervisor, InMemorySubagentSessionStore, LocalSandbox } from "@future-agi/omega-core";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -27,7 +27,6 @@ describe("parseResultJson", () => {
     const result = parseResultJson(input);
     expect(result.ok).toBe(false);
     expect(result.costUsd).toBe(null);
-    expect(isRetryable(result.exitCode, result.error)).toBe(true);
   });
   it("handles invalid json", () => {
     expect(parseResultJson("not json").ok).toBe(false);
@@ -35,23 +34,16 @@ describe("parseResultJson", () => {
   });
 });
 
-describe("isRetryable", () => {
-  it("works", () => {
-    expect(isRetryable(75)).toBe(true);
-    expect(isRetryable(143)).toBe(true);
-    expect(isRetryable(1, "429")).toBe(true);
-    expect(isRetryable(1, "quota")).toBe(true);
-    expect(isRetryable(1, "syntax error")).toBe(false);
+describe("retryAfterMs", () => {
+  it("reads the wait the provider asks for", () => {
+    expect(retryAfterMs("limit: 250000. Please retry in 59.36s.")).toBeCloseTo(59_360);
+    expect(retryAfterMs("Please retry in 12h46m59.5s.")).toBeCloseTo((12 * 3600 + 46 * 60 + 59.5) * 1000);
+    expect(retryAfterMs("Please retry in 2m")).toBe(120_000);
   });
-  it("returns true for timeout-style failures", () => {
-    expect(isRetryable(1, "timed out")).toBe(true);
-    expect(isRetryable(1, "time limit")).toBe(true);
-    expect(isRetryable(1, "stream reconnect")).toBe(true);
-    expect(isRetryable(1, "connection")).toBe(true);
-    expect(isRetryable(1, "410")).toBe(true);
-    expect(isRetryable(1, "404 not found")).toBe(true);
-    expect(isRetryable(1, "max_wait")).toBe(true);
-    expect(isRetryable(-1, "")).toBe(true);
+  it("is null when there is no usable wait", () => {
+    expect(retryAfterMs()).toBeNull();
+    expect(retryAfterMs("429 Too Many Requests")).toBeNull();
+    expect(retryAfterMs("retry in a while")).toBeNull();
   });
 });
 
@@ -144,7 +136,7 @@ describe("createOmegaTirionRunner model cooldown", () => {
     return { supervisor: supervisor as unknown as SubagentSupervisor, started };
   }
 
-  function makeRunner(outcomes: Record<string, string[]>, extra: { log?: { append: ReturnType<typeof vi.fn> } } = {}) {
+  function makeRunner(outcomes: Record<string, string[]>, extra: { log?: { append: ReturnType<typeof vi.fn>; lastCycle: number }; shouldStop?: () => boolean } = {}) {
     let clock = 1_000_000;
     const sleep = vi.fn(async (ms: number) => { clock += ms; });
     const { supervisor, started } = fakeSupervisor(outcomes);
@@ -154,6 +146,7 @@ describe("createOmegaTirionRunner model cooldown", () => {
       sandbox: {} as unknown as LocalSandbox,
       runId: "r",
       log: extra.log as never,
+      shouldStop: extra.shouldStop,
       cooldownMs: 30 * 60_000,
       now: () => clock,
       sleep,
@@ -185,27 +178,95 @@ describe("createOmegaTirionRunner model cooldown", () => {
     expect(started).toEqual(["A", "B", "A"]);
   });
 
-  it("does not cool down a model after an ordinary (non-stall) failure", async () => {
-    const { runner, started } = makeRunner({ A: [hardFailJson, okJson] });
-    const first = await runner(req(["A", "B"]));
-    expect(first.ok).toBe(false);
-    const second = await runner(req(["A", "B"]));
-    expect(second.ok).toBe(true);
-    expect(started).toEqual(["A", "A"]);
+  it("moves on after an ordinary failure, without cooling that model down", async () => {
+    const { runner, started } = makeRunner({ A: [hardFailJson, okJson], B: [okJson] });
+    expect((await runner(req(["A", "B"]))).model).toBe("B");
+    expect((await runner(req(["A", "B"]))).model).toBe("A");
+    expect(started).toEqual(["A", "B", "A"]);
+  });
+
+  it("moves on when the output is incomplete or cannot be parsed", async () => {
+    const incomplete = '{"outcome":{"status":"incomplete"},"exit_code":1}';
+    const { runner, started } = makeRunner({ A: [incomplete], B: ["not json"], C: [okJson] });
+    expect((await runner(req(["A", "B", "C"]))).model).toBe("C");
+    expect(started).toEqual(["A", "B", "C"]);
+  });
+
+  it("returns the last error and the cost of every attempt when all models fail", async () => {
+    const fail = (error: string, usd: number) =>
+      JSON.stringify({ outcome: { status: "failed" }, exit_code: 1, error, usage: { session: { estimated_usd_micros: usd } } });
+    const { runner } = makeRunner({ A: [fail("first", 1000)], B: [fail("second", 2000)] });
+    const res = await runner(req(["A", "B"]));
+    expect(res).toMatchObject({ ok: false, error: "second", exitCode: 1 });
+    expect(res.costUsd).toBeCloseTo(0.003);
+    expect(res.attempts).toHaveLength(2);
+  });
+
+  it("clears what a failed model left behind before the next one starts", async () => {
+    const { runner, started } = makeRunner({ A: [stallJson], B: [okJson] });
+    const seen: string[][] = [];
+    await runner({ ...req(["A", "B"]), beforeRetry: async () => { seen.push([...started]); } });
+    expect(seen).toEqual([["A"]]);
   });
 
   it("when every model is cooling down, waits for the earliest one and tries only that model", async () => {
     const append = vi.fn(async () => ({}));
-    const { runner, started, sleep, advance } = makeRunner({ A: [stallJson, okJson], B: [stallJson] }, { log: { append } });
+    const { runner, started, sleep, advance } = makeRunner({ A: [stallJson, okJson], B: [stallJson] }, { log: { append, lastCycle: 7 } });
     await runner(req(["A", "B"])); // A stalls at t0, B stalls at t0 (same fake time)
     advance(10 * 60_000);
     const res = await runner(req(["A", "B"]));
-    expect(sleep).toHaveBeenCalledTimes(1);
-    expect(sleep).toHaveBeenCalledWith(20 * 60_000);
-    expect(append).toHaveBeenCalledWith(0, "models_cooling", expect.objectContaining({ waitMs: 20 * 60_000 }));
+    expect(sleep.mock.calls.reduce((sum, [ms]) => sum + ms, 0)).toBe(20 * 60_000);
+    expect(append).toHaveBeenCalledWith(7, "models_cooling", expect.objectContaining({ waitMs: 20 * 60_000 }));
     expect(res.ok).toBe(true);
     expect(res.model).toBe("A");
     expect(started).toEqual(["A", "B", "A"]);
+  });
+
+  it("does not wait when waitForCooldown is false", async () => {
+    const { runner, started, sleep } = makeRunner({ A: [stallJson] });
+    await runner(req(["A"]));
+    const res = await runner({ ...req(["A"]), waitForCooldown: false });
+    expect(res).toMatchObject({ ok: false, error: "all models are cooling down", attempts: [] });
+    expect(sleep).not.toHaveBeenCalled();
+    expect(started).toEqual(["A"]);
+  });
+
+  it("follows the wait the provider asks for", async () => {
+    const quota = (wait: string) => JSON.stringify({ outcome: { status: "failed" }, exit_code: 1, error: `RESOURCE_EXHAUSTED: Please retry in ${wait}.` });
+    const { runner, started, advance } = makeRunner({ minute: [quota("59.3s"), okJson], day: [quota("12h46m59.7s"), okJson], C: [okJson] });
+    await runner(req(["minute", "day", "C"]));
+    advance(61_000);
+    expect((await runner(req(["day", "minute", "C"]))).model).toBe("minute");
+    advance(60 * 60_000);
+    expect((await runner(req(["day", "C"]))).model).toBe("C");
+    expect(started.filter((m) => m === "day")).toHaveLength(1);
+  });
+
+  it("never sleeps longer than one normal cooldown", async () => {
+    const dayLimit = '{"outcome":{"status":"failed"},"exit_code":1,"error":"quota: retry in 12h0m0s"}';
+    const { runner, sleep } = makeRunner({ A: [dayLimit, okJson] });
+    await runner(req(["A"]));
+    await runner(req(["A"]));
+    expect(sleep.mock.calls.reduce((sum, [ms]) => sum + ms, 0)).toBe(30 * 60_000);
+  });
+
+  it("logs every attempt with its model and error", async () => {
+    const append = vi.fn(async () => ({}));
+    const { runner } = makeRunner({ A: [hardFailJson], B: [okJson] }, { log: { append, lastCycle: 4 } });
+    await runner(req(["A", "B"]));
+    expect(append).toHaveBeenCalledWith(4, "model_attempt", expect.objectContaining({ label: "saboteur", model: "A", ok: false, error: "400 Bad Request: invalid tool call" }));
+    expect(append).toHaveBeenCalledWith(4, "model_attempt", expect.objectContaining({ model: "B", ok: true }));
+  });
+
+  it("a stop request ends the wait and starts no model", async () => {
+    let stopped = false;
+    const { runner, started, sleep } = makeRunner({ A: [stallJson] }, { shouldStop: () => stopped });
+    await runner(req(["A"]));
+    sleep.mockImplementation(async () => { stopped = true; });
+    const res = await runner(req(["A"]));
+    expect(res).toMatchObject({ ok: false, error: "stopped while waiting for a model" });
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(started).toEqual(["A"]);
   });
 
   it("clears a model's cooldown after it succeeds", async () => {
