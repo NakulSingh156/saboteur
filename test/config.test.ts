@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { loadConfig, ConfigError } from '../src/config.js';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 describe('loadConfig', () => {
   it('should load config with defaults', () => {
@@ -38,6 +40,32 @@ describe('loadConfig', () => {
     const env = { TARGET_REPO: '/tmp/repo', TARGET_FORMAT_CMD: '["npx","prettier","--write"]' };
     const cfg = loadConfig(env, '/cwd');
     expect(cfg.targetFormatCmd).toEqual(['npx', 'prettier', '--write']);
+  });
+
+  it('defaults TARGET_FORMAT_CMD to the target Prettier when it is installed', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'sab-cfg-'));
+    try {
+      expect(loadConfig({ TARGET_REPO: repo }, '/cwd').targetFormatCmd).toBeUndefined();
+      mkdirSync(join(repo, 'node_modules/.bin'), { recursive: true });
+      writeFileSync(join(repo, 'node_modules/.bin/prettier'), '');
+      expect(loadConfig({ TARGET_REPO: repo }, '/cwd').targetFormatCmd).toEqual(['node_modules/.bin/prettier', '--write']);
+      expect(loadConfig({ TARGET_REPO: repo, TARGET_FORMAT_CMD: '["npx","biome","format","--write"]' }, '/cwd').targetFormatCmd)
+        .toEqual(['npx', 'biome', 'format', '--write']);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it('turns formatting off with an empty TARGET_FORMAT_CMD or []', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'sab-cfg-'));
+    try {
+      mkdirSync(join(repo, 'node_modules/.bin'), { recursive: true });
+      writeFileSync(join(repo, 'node_modules/.bin/prettier'), '');
+      expect(loadConfig({ TARGET_REPO: repo, TARGET_FORMAT_CMD: '' }, '/cwd').targetFormatCmd).toBeUndefined();
+      expect(loadConfig({ TARGET_REPO: repo, TARGET_FORMAT_CMD: '[]' }, '/cwd').targetFormatCmd).toBeUndefined();
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it('should throw if TARGET_REPO is missing', () => {
