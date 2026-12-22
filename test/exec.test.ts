@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { realExec } from '../src/exec.js';
-import { fileURLToPath } from 'node:url';
-import { dirname } from 'node:path';
 
 describe('realExec', () => {
   it('should run a simple command', async () => {

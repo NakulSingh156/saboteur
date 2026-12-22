@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import { promises as fs } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -7,9 +6,9 @@ import { Config, loadConfig } from './config.js';
 import { realExec } from './exec.js';
 import { Git } from './git.js';
 import { Sonar } from './sonar.js';
-import { CheckpointStore, freshCheckpoint } from './checkpoint.js';
+import { CheckpointStore } from './checkpoint.js';
 import { MemoryStore } from './memory.js';
-import { RunLog, newRunId, isValidRunId, RunEvent } from './runlog.js';
+import { RunLog, isValidRunId, RunEvent } from './runlog.js';
 import { buildSeries, renderSvg } from './chart.js';
 import { LoopDeps } from './loop.js';
 import { createOmegaTirionRunner } from './tirion.js';

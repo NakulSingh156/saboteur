@@ -13,14 +13,6 @@ function makeEvent(type: RunEvent['type'], tsOffsetHours: number, cycle: number,
   };
 }
 
-function getTextX(svg: string, textContent: string): number | null {
-  // Find <text> containing the textContent and extract its x attribute
-  const regex = new RegExp(`<text[^>]*x="([^"]+)"[^>]*>[^<]*${textContent.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^<]*</text>`);
-  const match = svg.match(regex);
-  if (match) return parseFloat(match[1]);
-  return null;
-}
-
 describe('buildSeries', () => {
   it('returns empty series with zero point for no events', () => {
     const result = buildSeries('Night 1', []);

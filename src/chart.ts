@@ -158,9 +158,6 @@ export function renderSvg(nights: NightSeries[]): string {
         pathData += `M ${x} ${y}`;
       } else {
         // Step line: horizontal then vertical
-        const prevPoint = night.points[i - 1];
-        const prevX = leftX + (prevPoint.hours / maxHours) * chartWidth;
-        const prevY = leftY + chartHeight - (prevPoint.proved / maxProved) * chartHeight;
         pathData += ` H ${x} V ${y}`;
       }
     }

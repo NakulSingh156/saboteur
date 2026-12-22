@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { hunterPrompt, hunt } from "../../src/agents/hunter.js";
 import { Mutant } from "../../src/agents/saboteur.js";
 import { TirionResult, TirionRunner } from "../../src/tirion.js";

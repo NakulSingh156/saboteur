@@ -9,7 +9,7 @@ export class Ledger {
   }
 
   add(usd: number | null | undefined): void {
-    if (typeof usd === 'number' && !isNaN(usd)) {
+    if (typeof usd === 'number' && !Number.isNaN(usd)) {
       this._spent += usd;
     } else {
       this._unknownCount++;

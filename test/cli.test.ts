@@ -4,18 +4,9 @@ import { mkdtemp, rm, writeFile, mkdir, readFile, readdir } from 'node:fs/promis
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
-import { Config } from '../src/config.js';
-import { Exec } from '../src/exec.js';
-import { Git } from '../src/git.js';
-import { Sonar } from '../src/sonar.js';
-import { TirionRunner } from '../src/tirion.js';
-import { CheckpointStore } from '../src/checkpoint.js';
-import { MemoryStore } from '../src/memory.js';
-import { RunLog, newRunId } from '../src/runlog.js';
-import { LoopDeps } from '../src/loop.js';
+import { newRunId } from '../src/runlog.js';
 
 const originalArgv = process.argv;
-const originalConsoleLog = console.log;
 
 function resetArgv(argv: string[]) {
   Object.defineProperty(process, 'argv', {
