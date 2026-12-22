@@ -102,10 +102,33 @@ describe('scout', () => {
     const usedCommits = new Set<string>();
 
     const target = await scout({ git, sonar, cfg, memory, listSrcFiles, rng, cycle, usedCommits });
-
     expect(target.kind).toBe('synthetic');
     expect(target.commit).toBeUndefined();
     // The unusable candidate is marked dead instead of burning another cycle.
     expect(memory.deadCommits).toContain('abc');
+  });
+
+  it('scout skips a fix commit whose sha is in memory.usedCommits', async () => {
+    const git = {
+      fixCommits: vi.fn().mockResolvedValue([
+        { sha: 'used1', subject: 'fix: already used' },
+        { sha: 'fresh1', subject: 'fix: brand new' },
+      ]),
+      showPatch: vi.fn().mockResolvedValue('--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new'),
+      canApplyPatch: vi.fn().mockResolvedValue(true),
+    } as unknown as Git;
+    const sonar = { issuesByFile: vi.fn().mockResolvedValue({}) } as unknown as Sonar;
+    const cfg = { targetRepo: '/target-repo', targetSrcGlob: 'src', sonarProject: 'test' } as Config;
+    const memory = { files: {}, usedCommits: ['used1'] } as Memory;
+    const listSrcFiles = vi.fn().mockResolvedValue([
+      { file: 'src/a.ts', lines: 10 },
+    ]);
+    const rng = vi.fn();
+    const cycle = 3;
+    const usedCommits = new Set<string>();
+
+    const target = await scout({ git, sonar, cfg, memory, listSrcFiles, rng, cycle, usedCommits });
+    expect(target.kind).toBe('resurrection');
+    expect(target.commit?.sha).toBe('fresh1');
   });
 });

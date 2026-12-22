@@ -703,6 +703,52 @@ describe('runNight', () => {
     await fs.rm(deps.tempDir, { recursive: true, force: true });
   });
 
+  it('after a cycle with a resurrection target, a freshly loaded memory contains the sha in usedCommits once', async () => {
+    const { dirname } = await import('node:path');
+    const memoryFile = join(tmpdir(), `saboteur-mem-${randomUUID()}`, 'memory.json');
+    await fs.mkdir(dirname(memoryFile), { recursive: true });
+    const memoryStore = new MemoryStore(memoryFile);
+
+    const mockGit = createGitMock({
+      showPatch: vi.fn().mockResolvedValue("patch"),
+      applyPatch: vi.fn().mockResolvedValue(true),
+      resetHard: vi.fn().mockResolvedValue(undefined),
+    });
+    const mockTirion = createTirionMock({ ok: true, text: "", costUsd: 0, exitCode: 0, attempts: [] });
+
+    const agents = {
+      scout: vi.fn().mockResolvedValue({ 
+        file: 'src/a.ts', 
+        kind: 'resurrection' as const, 
+        reason: 'test', 
+        score: 1,
+        commit: { sha: 'resurrectsha999', subject: 'fix bug' }
+      }),
+      plantMutant: vi.fn().mockResolvedValue({
+        id: 'abc123def4',
+        file: 'src/a.ts',
+        kind: 'resurrection' as const,
+        diff: `--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new`,
+        description: 'bug fix',
+        costUsd: 0.01,
+      } as Mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'killed' as const, durationMs: 100, output: 'FAIL' }),
+    };
+    const deps = createFakeDeps({ agents, cfg: { maxCycles: 1 }, memoryStore, git: mockGit, tirion: mockTirion });
+
+    await runNight(deps);
+
+    const memory = await memoryStore.load();
+    expect(memory.usedCommits).toContain('resurrectsha999');
+    expect(memory.usedCommits?.filter(s => s === 'resurrectsha999').length).toBe(1);
+    await fs.rm(dirname(memoryFile), { recursive: true, force: true });
+    await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
   it('time_stop from old checkpoint.startedAt', async () => {
     const agents = {
       scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
