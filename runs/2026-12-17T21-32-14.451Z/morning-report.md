@@ -11,6 +11,6 @@
 | src/utils.ts | In `withBase`, the boundary check for an input that already starts with the base no longer treats `?` as a boundary, so inputs like `/admin?redirect=x` with base `/admin` are wrongly prefixed with the base again, producing `/admin/admin?redirect=x`. | test/saboteur/3005ddb804.test.ts | - |
 
 Test-suite strength: 64.5%
-Killed: 20, Survived: 11, Parked: 4
+Killed: 20, Survived: 11, Parked: 6
 
 Duration: 27050.7s

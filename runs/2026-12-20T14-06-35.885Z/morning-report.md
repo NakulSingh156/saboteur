@@ -1,4 +1,4 @@
-# 1 silent ways your code could break were found tonight
+# 1 silent way your code could break was found tonight
 
 ### Proved Blind Spots
 
