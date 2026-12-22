@@ -18,7 +18,7 @@ export async function loadProvedDiffs(runsDir: string): Promise<ProvedDiff[]> {
     return [];
   }
   const out: ProvedDiff[] = [];
-  for (const run of runs.sort()) {
+  for (const run of runs.sort((a, b) => a.localeCompare(b))) {
     const dir = join(runsDir, run, 'proved');
     let files: string[];
     try {
@@ -26,7 +26,7 @@ export async function loadProvedDiffs(runsDir: string): Promise<ProvedDiff[]> {
     } catch {
       continue;
     }
-    for (const f of files.sort()) {
+    for (const f of files.sort((a, b) => a.localeCompare(b))) {
       if (!f.endsWith('.diff')) continue;
       out.push({ id: f.slice(0, -'.diff'.length), diff: await readFile(join(dir, f), 'utf8') });
     }
