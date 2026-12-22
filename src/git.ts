@@ -27,8 +27,10 @@ export class Git {
   }
 
   async removeWorktree(path: string): Promise<void> {
-    const res = await this.exec('git', ['worktree', 'remove', '--force', path], { cwd: this.repo });
-    // ignore "not a working tree" - usually means it's already gone or path is wrong
+    await this.exec('git', ['worktree', 'remove', '--force', path], { cwd: this.repo });
+    // After a crash git may no longer know the folder; a leftover would block addWorktree.
+    await fs.rm(path, { recursive: true, force: true });
+    await this.exec('git', ['worktree', 'prune'], { cwd: this.repo });
   }
 
   async diff(cwd: string, paths: string[] = []): Promise<string> {

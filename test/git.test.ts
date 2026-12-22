@@ -56,13 +56,22 @@ describe('Git unit tests', () => {
     symlinkSpy.mockRestore();
   });
 
-  it('removeWorktree should call git worktree remove', async () => {
+  it('removes worktree directory and prunes when removeWorktree is called', async () => {
+    const tmpDir = await fs.mkdtemp(join(os.tmpdir(), 'saboteur-test-'));
     const fakeExec = vi.fn().mockResolvedValue({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 });
-    const git = new Git(fakeExec as unknown as Exec, '/repo');
+    const git = new Git(fakeExec as unknown as any, '/repo');
 
-    await git.removeWorktree('/wt');
+    await git.removeWorktree(tmpDir);
 
-    expect(fakeExec).toHaveBeenCalledWith('git', ['worktree', 'remove', '--force', '/wt'], { cwd: '/repo' });
+    expect(fakeExec).toHaveBeenCalledWith('git', ['worktree', 'remove', '--force', tmpDir], { cwd: '/repo' });
+    expect(fakeExec).toHaveBeenCalledWith('git', ['worktree', 'prune'], { cwd: '/repo' });
+    let exists = true;
+    try {
+      await fs.access(tmpDir);
+    } catch {
+      exists = false;
+    }
+    expect(exists).toBe(false);
   });
 
   it('diff should call git diff with paths', async () => {
