@@ -232,6 +232,12 @@ describe('runNight', () => {
     expect(checkpoint.stats.survived).toBe(1);
     expect(checkpoint.stats.proved).toBe(1);
     expect(checkpoint.phase).toBe('done');
+    const memory = await deps.memoryStore.load();
+    expect(memory.files['src/a.ts']).toBeDefined();
+    expect(memory.files['src/a.ts'].planted).toBe(1);
+    expect(memory.files['src/a.ts'].survived).toBe(1);
+    expect(memory.files['src/a.ts'].proved).toBe(1);
+    expect(memory.files['src/a.ts'].killed).toBe(0);
     await fs.rm(deps.tempDir, { recursive: true, force: true });
   });
 
@@ -1167,6 +1173,10 @@ describe('test', () => {
     expect(checkpoint.phase).toBe('done');
     expect(checkpoint.stats.survived).toBe(1);
     expect(checkpoint.cycle).toBe(2);
+    const memory = await deps.memoryStore.load();
+    expect(memory.files['src/a.ts']).toBeDefined();
+    expect(memory.files['src/a.ts'].planted).toBe(1);
+    expect(memory.files['src/a.ts'].survived).toBe(1);
     const events = await deps.log(checkpoint.runId).readAll();
     expect(events.some(e => e.type === 'run_resumed' && e.data.phase === 'referee')).toBe(true);
     expect(events.some(e => e.type === 'mutant_survived')).toBe(true);
