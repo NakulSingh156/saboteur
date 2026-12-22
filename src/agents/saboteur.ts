@@ -47,72 +47,68 @@ export async function plantMutant(
     const survivedBefore = recentPatterns(memory, "proved", 5);
     const prompt = saboteurPrompt(target, avoid, survivedBefore);
 
-    // Try models in order, skipping failed ones on empty diff
-    const models = deps.cfg.models.saboteur;
-    for (let modelIndex = 0; modelIndex < models.length; modelIndex++) {
-      const modelChain = models.slice(modelIndex);
-      
+    let remaining = deps.cfg.models.saboteur;
+    let costUsd: number | null = null;
+    let text = "";
+    let diff = "";
+    for (let repeat = false; ; repeat = true) {
       const result: TirionResult = await deps.tirion({
         prompt,
         cwd: deps.worktree,
         mode: "build",
-        models: modelChain,
+        models: remaining,
         timeoutS: deps.cfg.saboteurTimeoutS ?? deps.cfg.tirionTimeoutS,
         label: `saboteur-${target.file}`,
+        beforeRetry: () => deps.git.resetHard(deps.worktree),
+        ...(repeat ? { waitForCooldown: false } : {}),
       });
+      if (result.costUsd !== null) costUsd = (costUsd ?? 0) + result.costUsd;
 
       if (!result.ok) {
         await deps.git.resetHard(deps.worktree);
-        // If this was the last model, return the failure
-        if (modelIndex === models.length - 1) {
-          return { rejected: `tirion failed: ${result.error ?? `exit ${result.exitCode}`}`, costUsd: result.costUsd };
-        }
-        // Otherwise continue to next model
-        continue;
+        const reason = repeat ? "empty diff after all models" : `tirion failed: ${result.error ?? `exit ${result.exitCode}`}`;
+        return { rejected: reason, costUsd };
       }
 
-      const diff = await deps.git.diff(deps.worktree);
-      
-      // If diff is empty, try next model
-      if (!diff.trim()) {
-        await deps.git.resetHard(deps.worktree);
-        if (modelIndex === models.length - 1) {
-          return { rejected: "empty diff after all models", costUsd: result.costUsd };
-        }
-        continue;
-      }
+      text = result.text;
+      diff = await deps.git.diff(deps.worktree);
+      if (diff.trim()) break;
 
-      const check = checkMutantDiff(diff, deps.cfg.targetSrcGlob);
-      if (!check.ok) {
-        await deps.git.resetHard(deps.worktree);
-        return { rejected: check.reason ?? "diff check failed", costUsd: result.costUsd };
-      }
-
-      const dupOf = findDuplicate(diff, await provedSoFar(deps));
-      if (dupOf) {
-        await deps.git.resetHard(deps.worktree);
-        return { rejected: `duplicate of proved mutant ${dupOf}`, costUsd: result.costUsd };
-      }
-
-      const bugMatch = result.text.match(/BUG:\s*(.+)/);
-      if (!bugMatch) {
-        await deps.git.resetHard(deps.worktree);
-        return { rejected: "missing BUG: line", costUsd: result.costUsd };
-      }
-      const description = bugMatch[1].trim();
-      const id = mutantId(target.file, diff);
-
-      return {
-        id,
-        file: target.file,
-        kind: "synthetic",
-        diff,
-        description,
-        costUsd: result.costUsd,
-      };
+      // Empty diff: ask only the models after the one that answered.
+      await deps.git.resetHard(deps.worktree);
+      const answered = result.model ? remaining.indexOf(result.model) : 0;
+      remaining = remaining.slice(Math.max(answered, 0) + 1);
+      if (remaining.length === 0) return { rejected: "empty diff after all models", costUsd };
     }
-    
-    return { rejected: "all models exhausted", costUsd: null };
+
+    const check = checkMutantDiff(diff, deps.cfg.targetSrcGlob);
+    if (!check.ok) {
+      await deps.git.resetHard(deps.worktree);
+      return { rejected: check.reason ?? "diff check failed", costUsd };
+    }
+
+    const dupOf = findDuplicate(diff, await provedSoFar(deps));
+    if (dupOf) {
+      await deps.git.resetHard(deps.worktree);
+      return { rejected: `duplicate of proved mutant ${dupOf}`, costUsd };
+    }
+
+    const bugMatch = text.match(/BUG:\s*(.+)/);
+    if (!bugMatch) {
+      await deps.git.resetHard(deps.worktree);
+      return { rejected: "missing BUG: line", costUsd };
+    }
+    const description = bugMatch[1].trim();
+    const id = mutantId(target.file, diff);
+
+    return {
+      id,
+      file: target.file,
+      kind: "synthetic",
+      diff,
+      description,
+      costUsd,
+    };
   } else if (target.kind === "resurrection") {
     if (!target.commit) {
       return { rejected: "resurrection target missing commit", costUsd: null };

@@ -23,7 +23,8 @@ export type EventType =
   | 'run_finished'
   | 'gate_status'
   | 'backoff'
-  | 'sandbox_escape';
+  | 'sandbox_escape'
+  | 'model_attempt';
 
 export interface RunEvent {
   ts: string;
@@ -37,6 +38,8 @@ export class RunLog {
   readonly dir: string;
   private readonly secrets: string[];
   private readonly clock: () => Date;
+  /** Cycle of the last event; the model runner logs its own events under it. */
+  lastCycle = 0;
 
   constructor(runsDir: string, runId: string, clock: () => Date = () => new Date(), secrets: string[] = ['TOKEN', 'KEY', 'SECRET']) {
     this.dir = join(runsDir, runId);
@@ -57,6 +60,7 @@ export class RunLog {
   }
 
   async append(cycle: number, type: EventType, data: Record<string, unknown> = {}): Promise<RunEvent> {
+    this.lastCycle = cycle;
     const event: RunEvent = {
       ts: this.clock().toISOString(),
       runId: this.dir.split('/').pop()!,

@@ -8,6 +8,10 @@ export interface TirionRequest {
   models: string[];
   timeoutS: number;
   label: string;
+  /** False: fail at once when every model is cooling down. Default true. */
+  waitForCooldown?: boolean;
+  /** Called before the next model is tried, to clear what the failed one left behind. */
+  beforeRetry?: () => Promise<void>;
 }
 
 export interface TirionAttempt {
@@ -75,26 +79,13 @@ export function parseResultJson(stdout: string): {
   }
 }
 
-export function isRetryable(exitCode: number, error?: string): boolean {
-  if (exitCode === 75 || exitCode === 143) return true;
-  if (exitCode === -1 && !error) return true;
-  if (!error) return false;
-  const lowerError = error.toLowerCase();
-  return (
-    lowerError.includes("high demand") ||
-    lowerError.includes("503") ||
-    lowerError.includes("unavailable") ||
-    lowerError.includes("429") ||
-    lowerError.includes("resource_exhausted") ||
-    lowerError.includes("quota") ||
-    lowerError.includes("timed out") ||
-    lowerError.includes("time limit") ||
-    lowerError.includes("stream reconnect") ||
-    lowerError.includes("connection") ||
-    lowerError.includes("410") ||
-    lowerError.includes("404 not found") ||
-    lowerError.includes("max_wait")
-  );
+/** How long the provider asks us to wait, e.g. "Please retry in 12h46m59.79s." Null when it doesn't say. */
+export function retryAfterMs(error?: string): number | null {
+  const match = /retry in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?/i.exec(error ?? "");
+  if (!match) return null;
+  const [h, m, sec] = match.slice(1).map((v) => Number(v ?? 0));
+  const ms = ((h * 60 + m) * 60 + sec) * 1000;
+  return ms > 0 ? ms : null;
 }
 
 export function tirionArgs(req: TirionRequest, spec: string): string[] {
@@ -147,6 +138,8 @@ export function isStall(exitCode: number, error?: string): boolean {
 }
 
 const DEFAULT_COOLDOWN_MS = 30 * 60 * 1000;
+const MIN_COOLDOWN_MS = 60 * 1000;
+const WAIT_SLICE_MS = 5000;
 
 function totalCost(attempts: TirionAttempt[]): number | null {
   return attempts.reduce((sum, a) => {
@@ -155,47 +148,66 @@ function totalCost(attempts: TirionAttempt[]): number | null {
   }, 0 as number | null);
 }
 
-export function createOmegaTirionRunner(opts: {
+export interface TirionRunnerOpts {
   bin: string;
   supervisor: SubagentSupervisor;
   sandbox: Sandbox;
   runId: string;
-  log?: RunLog;
-  /** How long a model that stalled is skipped. Default 30 minutes. */
+  log?: Pick<RunLog, 'append' | 'lastCycle'>;
+  /** How long a model that stalled is skipped when the provider doesn't say. Default 30 minutes. */
   cooldownMs?: number;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
-}): TirionRunner {
+  /** True once the night is asked to stop: ends a wait and starts no further model. */
+  shouldStop?: () => boolean;
+}
+
+export function createOmegaTirionRunner(opts: TirionRunnerOpts): TirionRunner {
   const cooldownMs = opts.cooldownMs ?? DEFAULT_COOLDOWN_MS;
   const now = opts.now ?? Date.now;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   // model -> time until which it is skipped; lives for the whole night
   const coolingUntil = new Map<string, number>();
 
+  const log = (type: "models_cooling" | "model_attempt", data: Record<string, unknown>) =>
+    opts.log?.append(opts.log.lastCycle, type, data);
+
   // The models to try for one request, in order. Cooling models are skipped;
   // if all of them are cooling, wait for the first one to come back.
-  async function modelsToTry(models: string[]): Promise<string[]> {
+  async function modelsToTry(models: string[], waitForCooldown: boolean): Promise<string[]> {
     const t = now();
     const ready = models.filter((m) => (coolingUntil.get(m) ?? 0) <= t);
-    if (ready.length > 0 || models.length === 0) return ready;
+    if (ready.length > 0 || models.length === 0 || !waitForCooldown) return ready;
     const earliest = models.reduce((a, b) => (coolingUntil.get(a)! <= coolingUntil.get(b)! ? a : b), models[0]);
-    const waitMs = coolingUntil.get(earliest)! - t;
-    await opts.log?.append(0, "models_cooling", { waitMs, models });
-    await sleep(waitMs);
+    // Never sleep past one normal cooldown, even if the provider asked for hours.
+    const waitMs = Math.min(coolingUntil.get(earliest)! - t, cooldownMs);
+    await log("models_cooling", { waitMs, models });
+    for (let left = waitMs; left > 0 && !opts.shouldStop?.(); left -= WAIT_SLICE_MS) {
+      await sleep(Math.min(left, WAIT_SLICE_MS));
+    }
     return [earliest];
   }
 
   return async (req: TirionRequest) => {
     const attempts: TirionAttempt[] = [];
-    let lastResult: TirionResult = {
-      ok: false,
+    const failed = (error?: string, last?: Partial<TirionResult>): TirionResult => ({
       text: "",
-      costUsd: null,
       exitCode: -1,
+      ...last,
+      ok: false,
+      error,
+      costUsd: totalCost(attempts),
       attempts,
-    };
+    });
 
-    for (const model of await modelsToTry(req.models)) {
+    const targets = await modelsToTry(req.models, req.waitForCooldown ?? true);
+    let lastResult = failed(targets.length === 0 ? "all models are cooling down" : undefined);
+
+    for (const model of targets) {
+      if (opts.shouldStop?.()) return failed("stopped while waiting for a model");
+      if (attempts.length > 0) await req.beforeRetry?.();
+
+      const start = now();
       const rec = await opts.supervisor.start({
         task: req.label,
         profile: {
@@ -223,6 +235,15 @@ export function createOmegaTirionRunner(opts: {
         costUsd: parsed.costUsd,
       };
       attempts.push(attempt);
+      await log("model_attempt", {
+        label: req.label,
+        model,
+        ok: parsed.ok,
+        exitCode: parsed.exitCode,
+        ...(parsed.error ? { error: String(parsed.error).slice(0, 300) } : {}),
+        costUsd: parsed.costUsd,
+        durationMs: now() - start,
+      });
 
       if (parsed.ok) {
         coolingUntil.delete(model);
@@ -238,21 +259,9 @@ export function createOmegaTirionRunner(opts: {
       }
 
       if (isStall(parsed.exitCode, parsed.error)) {
-        coolingUntil.set(model, now() + cooldownMs);
+        coolingUntil.set(model, now() + Math.max(retryAfterMs(parsed.error) ?? cooldownMs, MIN_COOLDOWN_MS));
       }
-
-      if (!isRetryable(parsed.exitCode, parsed.error)) {
-        return {
-          ok: false,
-          text: parsed.text,
-          costUsd: totalCost(attempts),
-          exitCode: parsed.exitCode,
-          sessionId: parsed.sessionId,
-          error: parsed.error,
-          attempts,
-        };
-      }
-      lastResult = { ...parsed, attempts };
+      lastResult = failed(parsed.error, { text: parsed.text, exitCode: parsed.exitCode, sessionId: parsed.sessionId });
     }
     return lastResult;
   };

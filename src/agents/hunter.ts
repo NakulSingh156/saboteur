@@ -38,7 +38,8 @@ export async function hunt(
     mode: "build",
     models: deps.cfg.models.hunter,
     timeoutS: deps.cfg.tirionTimeoutS,
-    label: `hunter-${m.id}-${attempt}`
+    label: `hunter-${m.id}-${attempt}`,
+    beforeRetry: () => deps.git.resetHard(deps.worktree)
   });
 
   if (!result.ok) {

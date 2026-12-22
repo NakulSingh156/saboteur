@@ -360,6 +360,28 @@ index abc..def 100644
     expect(mockGit.resetHard).toHaveBeenCalledTimes(models.length);
   });
 
+  it("a failed request is not repeated: the runner already tried every model", async () => {
+    mockCfg.models.saboteur = ["model1", "model2", "model3"];
+    mockTirion = createTirionMock({ ok: false, text: "", costUsd: 0.02, exitCode: 143, error: "time limit", attempts: [] });
+    const result = await plantMutant({ tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree }, syntheticTarget, mockMemory);
+    expect(result).toEqual({ rejected: "tirion failed: time limit", costUsd: 0.02 });
+    expect(mockTirion).toHaveBeenCalledTimes(1);
+  });
+
+  it("after an empty diff asks only the later models, uses their answer and sums the cost", async () => {
+    mockCfg.models.saboteur = ["model1", "model2", "model3"];
+    const good = "diff --git a/src/agents/scout.ts b/src/agents/scout.ts\n--- a/src/agents/scout.ts\n+++ b/src/agents/scout.ts\n@@ -1 +1 @@\n-const a = 1;\n+const a = 2;\n";
+    mockGit = createGitMock({ diff: vi.fn().mockResolvedValueOnce("").mockResolvedValue(good), resetHard: vi.fn().mockResolvedValue(undefined) });
+    const answer = (model: string, text: string, costUsd: number) => ({ ok: true, model, text, costUsd, exitCode: 0, attempts: [] });
+    const tirion = vi.fn()
+      .mockResolvedValueOnce(answer("model2", "BUG: nothing changed", 0.01))
+      .mockResolvedValueOnce(answer("model3", "BUG: the real one", 0.02));
+    const result = await plantMutant({ tirion: tirion as unknown as TirionRunner, git: mockGit, cfg: mockCfg, worktree }, syntheticTarget, mockMemory);
+    expect(tirion.mock.calls[1][0]).toMatchObject({ models: ["model3"], waitForCooldown: false });
+    expect(result).toMatchObject({ description: "the real one" });
+    expect(result.costUsd).toBeCloseTo(0.03);
+  });
+
   it("resurrection target missing commit -> rejected", async () => {
     const targetNoCommit: Target = {
       file: "src/agents/scout.ts",
