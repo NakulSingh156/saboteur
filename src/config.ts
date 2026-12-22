@@ -1,4 +1,3 @@
-import process from 'node:process';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -37,8 +36,8 @@ export function loadConfig(env: Record<string, string | undefined>, cwd: string)
   const getNum = (key: string, def: number): number => {
     const val = env[key];
     if (val === undefined) return def;
-    const n = parseFloat(val);
-    if (isNaN(n) || n <= 0) throw new ConfigError(`${key} must be a positive number`);
+    const n = Number.parseFloat(val);
+    if (Number.isNaN(n) || n <= 0) throw new ConfigError(`${key} must be a positive number`);
     return n;
   };
 
