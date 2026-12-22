@@ -274,9 +274,57 @@ index abc..def 100644
     expect(tirionCall.prompt).toContain("Avoid these patterns");
     expect(tirionCall.prompt).toContain("killed bug 1");
     expect(tirionCall.prompt).toContain("killed bug 2");
-    expect(tirionCall.prompt).toContain("Explore similar blind spots");
+    expect(tirionCall.prompt).toContain("already found and now have tests");
     expect(tirionCall.prompt).toContain("proved bug 1");
     expect(tirionCall.prompt).toContain("proved bug 2");
+  });
+
+  it("rejects a synthetic mutant that repeats a proved one", async () => {
+    mockTirion = createTirionMock(okTirionResult);
+    mockGit = createGitMock({ diff: vi.fn().mockResolvedValue(singleFileDiff) });
+    const provedDiffs = vi.fn().mockResolvedValue([{ id: "old123", diff: singleFileDiff }]);
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree, provedDiffs },
+      syntheticTarget,
+      mockMemory
+    );
+
+    expect(result).toEqual({ rejected: "duplicate of proved mutant old123", costUsd: 0.001 });
+    expect(mockGit.resetHard).toHaveBeenCalledWith(worktree);
+  });
+
+  it("keeps a synthetic mutant that differs from the proved ones", async () => {
+    mockTirion = createTirionMock(okTirionResult);
+    mockGit = createGitMock({ diff: vi.fn().mockResolvedValue(singleFileDiff) });
+    const other = singleFileDiff.replace("const x = 1;", "const x = 2;");
+    const provedDiffs = vi.fn().mockResolvedValue([{ id: "old123", diff: other }]);
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree, provedDiffs },
+      syntheticTarget,
+      mockMemory
+    );
+
+    expect("id" in result).toBe(true);
+  });
+
+  it("rejects a resurrection that repeats a proved mutant, so the commit is marked dead", async () => {
+    mockGit = createGitMock({
+      showPatch: vi.fn().mockResolvedValue("patch"),
+      applyPatch: vi.fn().mockResolvedValue(true),
+      diff: vi.fn().mockResolvedValue(singleFileDiff),
+    });
+    const provedDiffs = vi.fn().mockResolvedValue([{ id: "old123", diff: singleFileDiff }]);
+
+    const result = await plantMutant(
+      { tirion: mockTirion, git: mockGit, cfg: mockCfg, worktree, provedDiffs },
+      resurrectionTarget,
+      mockMemory
+    );
+
+    expect(result).toEqual({ rejected: "resurrection duplicates proved mutant old123", costUsd: null });
+    expect(mockGit.resetHard).toHaveBeenCalledWith(worktree);
   });
 
   it("saboteurPrompt includes target file", () => {

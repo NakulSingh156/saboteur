@@ -2,7 +2,8 @@ import { TirionRunner, TirionResult } from "../tirion.js";
 import { Git } from "../git.js";
 import { Config } from "../config.js";
 import { Memory } from "../memory.js";
-import { checkMutantDiff, mutantId } from "../guards.js";
+import { checkMutantDiff, findDuplicate, mutantId } from "../guards.js";
+import { loadProvedDiffs, ProvedDiff } from "../proved.js";
 import { Target } from "./scout.js";
 
 export interface Mutant {
@@ -27,7 +28,7 @@ export function saboteurPrompt(target: Target, avoid: string[], survivedBefore: 
   }
 
   if (survivedBefore.length > 0) {
-    prompt += `\n\nExplore similar blind spots (these survived before):\n`;
+    prompt += `\n\nThese blind spots were already found and now have tests. Do not repeat them; find a different bug:\n`;
     for (const s of survivedBefore) {
       prompt += `- ${s}\n`;
     }
@@ -37,7 +38,7 @@ export function saboteurPrompt(target: Target, avoid: string[], survivedBefore: 
 }
 
 export async function plantMutant(
-  deps: { tirion: TirionRunner; git: Git; cfg: Config; worktree: string },
+  deps: { tirion: TirionRunner; git: Git; cfg: Config; worktree: string; provedDiffs?: () => Promise<ProvedDiff[]> },
   target: Target,
   memory: Memory
 ): Promise<Mutant | { rejected: string; costUsd: number | null }> {
@@ -87,6 +88,12 @@ export async function plantMutant(
         return { rejected: check.reason ?? "diff check failed", costUsd: result.costUsd };
       }
 
+      const dupOf = findDuplicate(diff, await provedSoFar(deps));
+      if (dupOf) {
+        await deps.git.resetHard(deps.worktree);
+        return { rejected: `duplicate of proved mutant ${dupOf}`, costUsd: result.costUsd };
+      }
+
       const bugMatch = result.text.match(/BUG:\s*(.+)/);
       if (!bugMatch) {
         await deps.git.resetHard(deps.worktree);
@@ -131,6 +138,13 @@ export async function plantMutant(
       return { rejected: check.reason ?? "diff check failed", costUsd: null };
     }
 
+    const dupOf = findDuplicate(diff, await provedSoFar(deps));
+    if (dupOf) {
+      await deps.git.resetHard(deps.worktree);
+      // "resurrection" in the reason makes the loop mark this commit dead
+      return { rejected: `resurrection duplicates proved mutant ${dupOf}`, costUsd: null };
+    }
+
     const description = `resurrected: ${target.commit.subject}`;
     const id = mutantId(target.file, diff);
 
@@ -153,4 +167,8 @@ function recentPatterns(m: Memory, outcome: string, n: number): string[] {
     .filter((p) => p.outcome === outcome)
     .slice(-n)
     .map((p) => p.description);
+}
+
+function provedSoFar(deps: { cfg: Config; provedDiffs?: () => Promise<ProvedDiff[]> }): Promise<ProvedDiff[]> {
+  return deps.provedDiffs ? deps.provedDiffs() : loadProvedDiffs(deps.cfg.runsDir);
 }
