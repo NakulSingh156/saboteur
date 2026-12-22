@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 
 export interface ExecResult {
   code: number;
@@ -55,18 +56,28 @@ export const realExec: Exec = async (cmd, args, opts) => {
       }, opts.timeoutMs);
     }
 
-    if (opts.input) {
-      child.stdin?.write(opts.input);
-      child.stdin?.end();
+    if (child.stdin) {
+      child.stdin.on('error', () => {
+        // ignore EPIPE or other stdin write errors
+      });
+      child.stdin.end(opts.input);
     }
 
     child.stdout.on('data', (data) => (stdout += data));
     child.stderr.on('data', (data) => (stderr += data));
 
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       clearTimers();
+      let finalCode = code;
+      if (finalCode === null) {
+        if (signal && os.constants.signals[signal] !== undefined) {
+          finalCode = 128 + os.constants.signals[signal];
+        } else {
+          finalCode = 1;
+        }
+      }
       resolve({
-        code: code ?? 0,
+        code: finalCode,
         stdout,
         stderr,
         timedOut,
