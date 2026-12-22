@@ -3,7 +3,7 @@ import { Exec } from './exec.js';
 import { Git } from './git.js';
 import { Sonar } from './sonar.js';
 import { TirionRunner } from './tirion.js';
-import { Checkpoint, CheckpointStore, Phase, freshCheckpoint } from './checkpoint.js';
+import { Checkpoint, CheckpointStore, freshCheckpoint } from './checkpoint.js';
 import { Ledger } from './ledger.js';
 import { Memory, MemoryStore, recordOutcome } from './memory.js';
 import { RunLog, newRunId } from './runlog.js';
@@ -12,7 +12,7 @@ import { Target } from './agents/scout.js';
 import { Mutant } from './agents/saboteur.js';
 import { Proof } from './agents/prover.js';
 import { promises as fs } from 'node:fs';
-import { join, dirname, relative } from 'node:path';
+import { join, dirname } from 'node:path';
 
 export interface AgentDeps {
   scout: (deps: {
@@ -94,7 +94,15 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
     await runLog.append(checkpoint.cycle, 'run_resumed', { runId });
     await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
     if (checkpoint.current?.diff) {
-      await applyMutantDiff(git, mutantWt, checkpoint.current.diff);
+      try {
+        await applyMutantDiff(git, mutantWt, checkpoint.current.diff);
+      } catch (error) {
+        // The target changed since the crash: drop this mutant, or every restart would fail here.
+        await runLog.append(checkpoint.cycle, 'cycle_error', { error: error instanceof Error ? error.message : String(error), spentUsd: checkpoint.spentUsd });
+        await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+        checkpoint.current = undefined;
+        await checkpoints.save(checkpoint);
+      }
     }
   } else {
     runId = newRunId(clock);
@@ -110,10 +118,41 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
   const usedCommits = new Set<string>();
   let consecutiveErrors = 0;
   let consecutiveTirionFailures = 0;
-  const startTime = Date.now();
 
   // Record initial dirty paths in target repo for sandbox escape detection
-  let initialDirtyPaths = await git.dirtyPaths(cfg.targetRepo);
+  const initialDirtyPaths = await git.dirtyPaths(cfg.targetRepo);
+
+  // Waits, but gives up early when a stop is requested.
+  const sleep = deps.sleep ?? (async (ms: number) => {
+    const until = Date.now() + ms;
+    while (!stopSignal.stopped && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(5000, Math.max(0, until - Date.now()))));
+    }
+  });
+
+  // Inner function: check the real target repo after an agent call. Stray files
+  // under test/saboteur/ are removed; any other write finishes the run (true).
+  async function sandboxEscaped(cp: Checkpoint, cycleNum: number, phase: 'saboteur' | 'hunter'): Promise<boolean> {
+    const newPaths = (await git.dirtyPaths(cfg.targetRepo)).filter((p) => !initialDirtyPaths.includes(p));
+    if (newPaths.length === 0) return false;
+
+    const outsideTestSaboteur = newPaths.filter((p) => !p.startsWith('test/saboteur/'));
+    if (outsideTestSaboteur.length > 0) {
+      await runLog.append(cycleNum, 'sandbox_escape', { paths: outsideTestSaboteur, phase });
+      await runLog.append(cycleNum, 'run_finished', { reason: 'sandbox_escape', spentUsd: ledger.spent });
+      cp.phase = 'done';
+      await checkpoints.save(cp);
+      const events = await runLog.readAll();
+      await writeReports(join(cfg.runsDir, runId), cfg.runsDir, morningReport(events, memory));
+      return true;
+    }
+
+    for (const p of newPaths) {
+      await fs.rm(join(cfg.targetRepo, p), { force: true });
+    }
+    await runLog.append(cycleNum, 'sandbox_escape', { paths: newPaths, phase, cleaned: true });
+    return false;
+  }
 
   // Inner function: park a mutant after a failed proof, with identical
   // event order and fields for every failed-proof parking path.
@@ -141,12 +180,12 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
     cycleNum: number,
     mutant: Mutant,
     startPhase: 'hunt' | 'prove' | 'publish',
-    attempt: number
+    attempt: number,
+    previousFailure?: string
   ): Promise<{ completed: boolean; shouldContinue: boolean }> {
     let huntSuccess = false;
     let testPath = cp.current?.testPath || '';
     let testCode = cp.current?.testCode || '';
-    let previousFailure: string | undefined;
 
     // If resuming from 'prove' or 'publish', we already have testPath/testCode.
     // resetWorktrees deleted the worktrees, so the hunter's untracked test file
@@ -170,48 +209,24 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
           tirion, git, exec, cfg, worktree: mainWt
         }, mutant, a, previousFailure);
 
+        ledger.add(huntResult.costUsd);
+        cp.spentUsd = ledger.spent;
+        const outcome = 'error' in huntResult ? { error: huntResult.error } : { testPath: huntResult.testPath };
+        await runLog.append(cycleNum, 'hunter_attempt', { mutantId: mutant.id, attempt: a, ...outcome, costUsd: huntResult.costUsd, spentUsd: ledger.spent });
+
+        if (await sandboxEscaped(cp, cycleNum, 'hunter')) {
+          return { completed: true, shouldContinue: false };
+        }
+
         if ('error' in huntResult) {
-          ledger.add(huntResult.costUsd);
-          cp.spentUsd = ledger.spent;
-          await runLog.append(cycleNum, 'hunter_attempt', { mutantId: mutant.id, attempt: a, error: huntResult.error, costUsd: huntResult.costUsd, spentUsd: ledger.spent });
+          // Stopped while hunting: keep the mutant in the checkpoint so the next run resumes it.
+          if (stopSignal.stopped) return { completed: true, shouldContinue: true };
           previousFailure = huntResult.error;
           continue;
         }
 
         testPath = huntResult.testPath;
         testCode = huntResult.code;
-        ledger.add(huntResult.costUsd);
-        cp.spentUsd = ledger.spent;
-        await runLog.append(cycleNum, 'hunter_attempt', { mutantId: mutant.id, attempt: a, testPath, costUsd: huntResult.costUsd, spentUsd: ledger.spent });
-
-        // Check for sandbox escape after hunter
-        const hunterDirtyPaths = await git.dirtyPaths(cfg.targetRepo);
-        const newHunterPaths = hunterDirtyPaths.filter((p) => !initialDirtyPaths.includes(p));
-        if (newHunterPaths.length > 0) {
-          const outsideTestSaboteur = newHunterPaths.filter((p) => !p.startsWith('test/saboteur/'));
-          if (outsideTestSaboteur.length > 0) {
-            await runLog.append(cycleNum, 'sandbox_escape', { paths: outsideTestSaboteur, phase: 'hunter' });
-            await runLog.append(cycleNum, 'run_finished', { reason: 'sandbox_escape', spentUsd: ledger.spent });
-            cp.phase = 'done';
-            await checkpoints.save(cp);
-            const events = await runLog.readAll();
-            const reportMd = morningReport(events, memory);
-            await writeReports(join(cfg.runsDir, runId), cfg.runsDir, reportMd);
-            return { completed: true, shouldContinue: false };
-          }
-          // Delete only new untracked files under test/saboteur/
-          for (const p of newHunterPaths) {
-            if (p.startsWith('test/saboteur/')) {
-              try {
-                await fs.unlink(join(cfg.targetRepo, p));
-              } catch {
-                // ignore
-              }
-            }
-          }
-          await runLog.append(cycleNum, 'sandbox_escape', { paths: newHunterPaths, phase: 'hunter', cleaned: true });
-        }
-
         huntSuccess = true;
         break;
       }
@@ -274,14 +289,16 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         // Proof failed - check if we have more attempts
         const currentAttempt = cp.current!.attempts || 1;
         if (currentAttempt < cfg.hunterAttempts) {
-          // Build failure summary
-          let failureSummary = '';
+          // Tell the Hunter why, so the next attempt does not start blind
+          let failureSummary: string;
           if (!proof.passesOnMain) {
             failureSummary = `Your test fails on the correct code: ${proof.mainOutput.slice(-800)}`;
-          } else {
+          } else if (!proof.failsOnMutant) {
             failureSummary = `Your test passed on the buggy code too, so it does not catch the bug. Test output with the bug applied: ${proof.mutantOutput.slice(-800)}`;
+          } else {
+            failureSummary = 'Your test works on its own, but the full test suite failed with it added.';
           }
-          
+
           await runLog.append(cycleNum, 'test_failed_proof', { mutantId: mutant.id, passesOnMain: proof.passesOnMain, failsOnMutant: proof.failsOnMutant, suiteGreenOnMain: proof.suiteGreenOnMain, spentUsd: ledger.spent, mainOutput: proof.mainOutput.slice(-1500), mutantOutput: proof.mutantOutput.slice(-1500) });
           
           // Reset worktree and retry hunt
@@ -291,7 +308,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
           }
           
           // Recursively call runHuntProvePublish with next attempt
-          return await runHuntProvePublish(cp, cycleNum, mutant, 'hunt', currentAttempt + 1);
+          return await runHuntProvePublish(cp, cycleNum, mutant, 'hunt', currentAttempt + 1, failureSummary);
         } else {
           // No more attempts - park
           return await parkAfterFailedProof(cp, cycleNum, mutant, proof);
@@ -361,92 +378,94 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
     const cycleNum = checkpoint.cycle;
     await runLog.append(cycleNum, 'cycle_started', { cycle: cycleNum });
 
-    // Check if we're resuming from a checkpoint with a saved mutant
-    if (checkpoint.current?.diff && (checkpoint.phase === 'hunt' || checkpoint.phase === 'prove' || checkpoint.phase === 'publish')) {
-      // Rebuild mutant from checkpoint
-      const mutant: Mutant = {
-        id: checkpoint.current.mutantId,
-        file: checkpoint.current.file,
-        kind: checkpoint.current.kind,
-        diff: checkpoint.current.diff,
-        description: checkpoint.current.description || '',
-        costUsd: 0 // cost already accounted for
-      };
-      
-      await runLog.append(cycleNum, 'run_resumed', { phase: checkpoint.phase, mutantId: mutant.id });
-      
-      const attempt = checkpoint.current.attempts || 1;
-      const result = await runHuntProvePublish(checkpoint, cycleNum, mutant, checkpoint.phase, attempt);
-      if (result.completed) {
-        consecutiveErrors = 0;
-        continue;
-      }
-    }
-    
-    // If phase is 'sabotage' or 'referee' with a diff, re-run the referee on the re-applied diff
-    if (checkpoint.current?.diff && (checkpoint.phase === 'sabotage' || checkpoint.phase === 'referee')) {
-      // Rebuild mutant from checkpoint
-      const mutant: Mutant = {
-        id: checkpoint.current.mutantId,
-        file: checkpoint.current.file,
-        kind: checkpoint.current.kind,
-        diff: checkpoint.current.diff,
-        description: checkpoint.current.description || '',
-        costUsd: 0
-      };
-      
-      await runLog.append(cycleNum, 'run_resumed', { phase: checkpoint.phase, mutantId: mutant.id });
-      
-      checkpoint.phase = 'referee';
-      await checkpoints.save(checkpoint);
-
-      const refereeResult = await (agents.referee ?? (await import('./agents/referee.js')).referee)({ exec, cfg }, mutantWt);
-
-      if (refereeResult.verdict === 'killed') {
-        checkpoint.stats.killed++;
-        memory = recordOutcome(memory, mutant.file, mutant.description, 'killed', clock().toISOString());
-        await memoryStore.save(memory);
-        ledger.add(0);
-        checkpoint.spentUsd = ledger.spent;
-        await runLog.append(cycleNum, 'mutant_killed', { mutantId: mutant.id, durationMs: refereeResult.durationMs, spentUsd: ledger.spent });
-        await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
-        checkpoint.current = undefined;
-        checkpoint.cycle++;
-        await checkpoints.save(checkpoint);
-        consecutiveErrors = 0;
-        continue;
-      }
-
-      if (refereeResult.verdict === 'broken') {
-        ledger.add(0);
-        checkpoint.spentUsd = ledger.spent;
-        await runLog.append(cycleNum, 'mutant_rejected', { reason: 'broken', output: refereeResult.output, spentUsd: ledger.spent });
-        await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
-        checkpoint.current = undefined;
-        checkpoint.cycle++;
-        await checkpoints.save(checkpoint);
-        consecutiveErrors = 0;
-        continue;
-      }
-
-      checkpoint.stats.survived++;
-      checkpoint.phase = 'hunt';
-      memory = recordOutcome(memory, mutant.file, mutant.description, 'survived', clock().toISOString());
-      await memoryStore.save(memory);
-      await checkpoints.save(checkpoint);
-      await runLog.append(cycleNum, 'mutant_survived', { mutantId: mutant.id, durationMs: refereeResult.durationMs });
-
-      const result = await runHuntProvePublish(checkpoint, cycleNum, mutant, 'hunt', 1);
-      if (result.completed) {
-        consecutiveErrors = 0;
-        continue;
-      }
-    }
-
-    checkpoint.phase = 'scout';
-    await checkpoints.save(checkpoint);
-
     try {
+      // Check if we're resuming from a checkpoint with a saved mutant
+      if (checkpoint.current?.diff && (checkpoint.phase === 'hunt' || checkpoint.phase === 'prove' || checkpoint.phase === 'publish')) {
+        // Rebuild mutant from checkpoint
+        const mutant: Mutant = {
+          id: checkpoint.current.mutantId,
+          file: checkpoint.current.file,
+          kind: checkpoint.current.kind,
+          diff: checkpoint.current.diff,
+          description: checkpoint.current.description || '',
+          costUsd: 0 // cost already accounted for
+        };
+      
+        await runLog.append(cycleNum, 'run_resumed', { phase: checkpoint.phase, mutantId: mutant.id });
+      
+        const attempt = checkpoint.current.attempts || 1;
+        const result = await runHuntProvePublish(checkpoint, cycleNum, mutant, checkpoint.phase, attempt);
+        if (result.completed) {
+          if (!result.shouldContinue) return checkpoint;
+          consecutiveErrors = 0;
+          continue;
+        }
+      }
+    
+      // If phase is 'sabotage' or 'referee' with a diff, re-run the referee on the re-applied diff
+      if (checkpoint.current?.diff && (checkpoint.phase === 'sabotage' || checkpoint.phase === 'referee')) {
+        // Rebuild mutant from checkpoint
+        const mutant: Mutant = {
+          id: checkpoint.current.mutantId,
+          file: checkpoint.current.file,
+          kind: checkpoint.current.kind,
+          diff: checkpoint.current.diff,
+          description: checkpoint.current.description || '',
+          costUsd: 0
+        };
+      
+        await runLog.append(cycleNum, 'run_resumed', { phase: checkpoint.phase, mutantId: mutant.id });
+      
+        checkpoint.phase = 'referee';
+        await checkpoints.save(checkpoint);
+
+        const refereeResult = await (agents.referee ?? (await import('./agents/referee.js')).referee)({ exec, cfg }, mutantWt);
+
+        if (refereeResult.verdict === 'killed') {
+          checkpoint.stats.killed++;
+          memory = recordOutcome(memory, mutant.file, mutant.description, 'killed', clock().toISOString());
+          await memoryStore.save(memory);
+          ledger.add(0);
+          checkpoint.spentUsd = ledger.spent;
+          await runLog.append(cycleNum, 'mutant_killed', { mutantId: mutant.id, durationMs: refereeResult.durationMs, spentUsd: ledger.spent });
+          await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+          checkpoint.current = undefined;
+          checkpoint.cycle++;
+          await checkpoints.save(checkpoint);
+          consecutiveErrors = 0;
+          continue;
+        }
+
+        if (refereeResult.verdict === 'broken') {
+          ledger.add(0);
+          checkpoint.spentUsd = ledger.spent;
+          await runLog.append(cycleNum, 'mutant_rejected', { reason: 'broken', output: refereeResult.output, spentUsd: ledger.spent });
+          await resetWorktrees(git, mutantWt, mainWt, cfg.targetBaseBranch);
+          checkpoint.current = undefined;
+          checkpoint.cycle++;
+          await checkpoints.save(checkpoint);
+          consecutiveErrors = 0;
+          continue;
+        }
+
+        checkpoint.stats.survived++;
+        checkpoint.phase = 'hunt';
+        memory = recordOutcome(memory, mutant.file, mutant.description, 'survived', clock().toISOString());
+        await memoryStore.save(memory);
+        await checkpoints.save(checkpoint);
+        await runLog.append(cycleNum, 'mutant_survived', { mutantId: mutant.id, durationMs: refereeResult.durationMs });
+
+        const result = await runHuntProvePublish(checkpoint, cycleNum, mutant, 'hunt', 1);
+        if (result.completed) {
+          if (!result.shouldContinue) return checkpoint;
+          consecutiveErrors = 0;
+          continue;
+        }
+      }
+
+      checkpoint.phase = 'scout';
+      await checkpoints.save(checkpoint);
+
       const target = await (agents.scout ?? (await import('./agents/scout.js')).scout)({
         git, sonar, cfg, memory, listSrcFiles, rng, cycle: cycleNum, usedCommits
       });
@@ -474,9 +493,13 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         tirion, git, cfg, worktree: mutantWt
       }, target, memory);
 
+      ledger.add(mutantResult.costUsd);
+      checkpoint.spentUsd = ledger.spent;
+      if (await sandboxEscaped(checkpoint, cycleNum, 'saboteur')) {
+        return checkpoint;
+      }
+
       if ('rejected' in mutantResult) {
-        ledger.add(mutantResult.costUsd);
-        checkpoint.spentUsd = ledger.spent;
         await runLog.append(cycleNum, 'mutant_rejected', { reason: mutantResult.rejected, costUsd: mutantResult.costUsd, spentUsd: ledger.spent });
         
         // Track consecutive Tirion failures for backoff
@@ -484,8 +507,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
           consecutiveTirionFailures++;
           if (consecutiveTirionFailures >= 3) {
             await runLog.append(cycleNum, 'backoff', { reason: '3 consecutive tirion failures', sleptMs: 300000 });
-            const sleepFn = deps.sleep ?? ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)));
-            await sleepFn(300000);
+            await sleep(300000);
           }
         } else {
           consecutiveTirionFailures = 0;
@@ -502,43 +524,14 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         checkpoint.current = undefined;
         checkpoint.cycle++;
         await checkpoints.save(checkpoint);
+        consecutiveErrors = 0;
         continue;
       }
       
       // Reset consecutive Tirion failures on successful mutant planting
       consecutiveTirionFailures = 0;
 
-      // Check for sandbox escape after saboteur
-      const saboteurDirtyPaths = await git.dirtyPaths(cfg.targetRepo);
-      const newSaboteurPaths = saboteurDirtyPaths.filter((p) => !initialDirtyPaths.includes(p));
-      if (newSaboteurPaths.length > 0) {
-        const outsideTestSaboteur = newSaboteurPaths.filter((p) => !p.startsWith('test/saboteur/'));
-        if (outsideTestSaboteur.length > 0) {
-          await runLog.append(cycleNum, 'sandbox_escape', { paths: outsideTestSaboteur, phase: 'saboteur' });
-          await runLog.append(cycleNum, 'run_finished', { reason: 'sandbox_escape', spentUsd: ledger.spent });
-          checkpoint.phase = 'done';
-          await checkpoints.save(checkpoint);
-          const events = await runLog.readAll();
-          const reportMd = morningReport(events, memory);
-          await writeReports(join(cfg.runsDir, runId), cfg.runsDir, reportMd);
-          return checkpoint;
-        }
-        // Delete only new untracked files under test/saboteur/
-        for (const p of newSaboteurPaths) {
-          if (p.startsWith('test/saboteur/')) {
-            try {
-              await fs.unlink(join(cfg.targetRepo, p));
-            } catch {
-              // ignore
-            }
-          }
-        }
-        await runLog.append(cycleNum, 'sandbox_escape', { paths: newSaboteurPaths, phase: 'saboteur', cleaned: true });
-      }
-
       const mutant = mutantResult;
-      ledger.add(mutant.costUsd);
-      checkpoint.spentUsd = ledger.spent;
       checkpoint.current.mutantId = mutant.id;
       checkpoint.current.diff = mutant.diff;
       checkpoint.current.description = mutant.description;
@@ -562,6 +555,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         checkpoint.current = undefined;
         checkpoint.cycle++;
         await checkpoints.save(checkpoint);
+        consecutiveErrors = 0;
         continue;
       }
 
@@ -573,6 +567,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         checkpoint.current = undefined;
         checkpoint.cycle++;
         await checkpoints.save(checkpoint);
+        consecutiveErrors = 0;
         continue;
       }
 
@@ -585,6 +580,7 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
 
       const result = await runHuntProvePublish(checkpoint, cycleNum, mutant, 'hunt', 1);
       if (result.completed) {
+        if (!result.shouldContinue) return checkpoint;
         consecutiveErrors = 0;
         continue;
       }

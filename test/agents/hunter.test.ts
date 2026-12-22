@@ -110,13 +110,13 @@ describe("hunt", () => {
     expect(result).toEqual({ error: "model failed", costUsd: 0.005 });
   });
 
-  it("missing file: returns error and does not reset", async () => {
+  it("missing file: resets and returns error", async () => {
     const deps = createDeps({
       readFile: vi.fn().mockRejectedValue(new Error("ENOENT")),
     });
     const result = await hunt(deps, mockMutant, 1);
     expect(result).toEqual({ error: "Test file not created", costUsd: 0.01 });
-    expect(deps.git.resetHard).not.toHaveBeenCalled();
+    expect(deps.git.resetHard).toHaveBeenCalledWith(worktree);
   });
 
   it("guard failure: resets and returns error", async () => {
