@@ -300,3 +300,52 @@ describe('Git integration test', () => {
     expect(await fs.readFile(join(repoPath, 'a.ts'), 'utf8')).toBe('fixed content');
   });
 });
+
+describe('work an agent committed or staged (real git)', () => {
+  let dir: string;
+  let wt: string;
+  let git: Git;
+  const run = async (cwd: string, ...args: string[]) => {
+    const res = await realExec('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd });
+    expect(res.code).toBe(0);
+    return res.stdout;
+  };
+
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(join(os.tmpdir(), 'saboteur-commit-'));
+    const repo = join(dir, 'repo');
+    wt = join(dir, 'wt');
+    await fs.mkdir(repo);
+    await run(repo, 'init', '-q', '-b', 'main');
+    await fs.writeFile(join(repo, 'a.ts'), 'old\n');
+    await fs.writeFile(join(repo, '.gitignore'), 'node_modules\n');
+    await run(repo, 'add', '.');
+    await run(repo, 'commit', '-qm', 'base');
+    git = new Git(realExec, repo);
+    await git.addWorktree(wt, 'main');
+    await fs.writeFile(join(wt, 'a.ts'), 'new\n');
+    await fs.writeFile(join(wt, 'committed.ts'), 'x\n');
+    await run(wt, 'add', '.');
+    await run(wt, 'commit', '-qm', 'the agent was not asked to commit');
+    await fs.writeFile(join(wt, 'staged.ts'), 'y\n');
+    await run(wt, 'add', 'staged.ts');
+  });
+
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('uncommit shows it as plain changes and keeps the files', async () => {
+    expect(await git.diff(wt)).toBe('');
+    await git.uncommit(wt);
+    expect(await git.diff(wt)).toContain('+new');
+    expect((await run(wt, 'status', '--porcelain')).split('\n').filter((l) => l.startsWith('??'))).toEqual(['?? committed.ts', '?? staged.ts']);
+  });
+
+  it('resetHard removes it completely', async () => {
+    await git.resetHard(wt);
+    expect(await run(wt, 'status', '--porcelain')).toBe('');
+    expect(await run(wt, 'log', '--format=%s')).toBe('base\n');
+    expect(await fs.readFile(join(wt, 'a.ts'), 'utf8')).toBe('old\n');
+  });
+});

@@ -13,7 +13,7 @@ export function hunterPrompt(m: Mutant, testPath: string, previousFailure?: stri
 ${m.diff}
 \`\`\`
 BUG: ${m.description}
-Write ONE new vitest file at ${testPath} that passes on the current code and would fail if this bug were introduced. Test behaviour through the public API (import from '../../src'). No snapshots, no changes to any other file. Do not mention the bug, mutation, mutant or saboteur in test names or comments; name tests after the behaviour they check; keep comments to a minimum. ${previousFailure ? "Your previous test did not work: " + previousFailure : ""}`;
+Write ONE new vitest file at ${testPath} that passes on the current code and would fail if this bug were introduced. Test behaviour through the public API (import from '../../src'). No snapshots, no changes to any other file, no git commits. Do not mention the bug, mutation, mutant or saboteur in test names or comments; name tests after the behaviour they check; keep comments to a minimum. ${previousFailure ? "Your previous test did not work: " + previousFailure : ""}`;
 }
 
 export async function hunt(
@@ -46,6 +46,8 @@ export async function hunt(
     await deps.git.resetHard(deps.worktree);
     return { error: result.error || "Tirion failed", costUsd: result.costUsd };
   }
+
+  await deps.git.uncommit(deps.worktree);
 
   const readFileFn = deps.readFile ?? ((path: string) => readFile(path, "utf-8"));
   let code: string;

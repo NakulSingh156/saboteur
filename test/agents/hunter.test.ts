@@ -44,6 +44,7 @@ const createDeps = (overrides: Partial<{
 }> = {}) => {
   const mockGit = {
     resetHard: vi.fn().mockResolvedValue(undefined),
+    uncommit: vi.fn().mockResolvedValue(undefined),
     headSha: vi.fn().mockResolvedValue("abc123"),
     addWorktree: vi.fn().mockResolvedValue(undefined),
     removeWorktree: vi.fn().mockResolvedValue(undefined),
@@ -117,6 +118,14 @@ describe("hunt", () => {
     const result = await hunt(deps, mockMutant, 1);
     expect(result).toEqual({ error: "Test file not created", costUsd: 0.01 });
     expect(deps.git.resetHard).toHaveBeenCalledWith(worktree);
+  });
+
+  it("accepts a test the model committed: undoes the commit before checking git status", async () => {
+    const deps = createDeps();
+    await hunt(deps, mockMutant, 1);
+    const uncommit = vi.mocked(deps.git.uncommit);
+    expect(uncommit).toHaveBeenCalledWith(worktree);
+    expect(uncommit.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(deps.exec).mock.invocationCallOrder[0]);
   });
 
   it("guard failure: resets and returns error", async () => {
