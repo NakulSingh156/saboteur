@@ -431,6 +431,8 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
 
       checkpoint.stats.survived++;
       checkpoint.phase = 'hunt';
+      memory = recordOutcome(memory, mutant.file, mutant.description, 'survived', clock().toISOString());
+      await memoryStore.save(memory);
       await checkpoints.save(checkpoint);
       await runLog.append(cycleNum, 'mutant_survived', { mutantId: mutant.id, durationMs: refereeResult.durationMs });
 
@@ -569,6 +571,8 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
 
       checkpoint.stats.survived++;
       checkpoint.phase = 'hunt';
+      memory = recordOutcome(memory, mutant.file, mutant.description, 'survived', clock().toISOString());
+      await memoryStore.save(memory);
       await checkpoints.save(checkpoint);
       await runLog.append(cycleNum, 'mutant_survived', { mutantId: mutant.id, durationMs: refereeResult.durationMs });
 
