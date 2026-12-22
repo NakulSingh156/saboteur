@@ -114,6 +114,7 @@ Main settings (all in `.env`; see [`.env.example`](.env.example) for the full li
 |---|---|---|
 | `TARGET_REPO` | (required) | Absolute path of the target clone |
 | `TARGET_TEST_CMD` | `["npx","vitest","run","--reporter=dot"]` | How the Referee runs the suite |
+| `TARGET_FORMAT_CMD` | the target's `node_modules/.bin/prettier --write`, if installed | Formats each new test before the Publisher commits it, so it passes the target's lint. Empty turns it off |
 | `SABOTEUR_MODELS` / `HUNTER_MODELS` | NVIDIA models, then Gemini | Comma-separated `provider:model` fallback chain per agent. A model that stalls (timeout, rate limit, overload) is skipped for 30 minutes. |
 | `TIRION_TIMEOUT_S` / `SABOTEUR_TIMEOUT_S` | 420 / same | Time limit per Tirion call; the Saboteur can have a shorter one |
 | `MAX_CYCLES` / `MAX_HOURS` / `MAX_RUN_USD` | 50 / 8 / 2 | When the night stops |
