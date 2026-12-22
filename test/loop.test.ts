@@ -1369,4 +1369,115 @@ describe('run_started logging (regression)', () => {
     await fs.rm(deps1.tempDir, { recursive: true, force: true });
     await fs.rm(deps2.tempDir, { recursive: true, force: true });
   });
+
+  describe('recovery and limits', () => {
+    const mutant: Mutant = {
+      id: 'abc123def4', file: 'src/a.ts', kind: 'synthetic', costUsd: 0.01, description: 'off-by-one error',
+      diff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new',
+    };
+    const testPath = 'test/saboteur/abc123def4.test.ts';
+    const goodProof: Proof = { passesOnMain: true, failsOnMutant: true, suiteGreenOnMain: true, mainOutput: '', mutantOutput: '' };
+    const crew = (overrides: Record<string, unknown> = {}) => ({
+      scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+      plantMutant: vi.fn().mockResolvedValue(mutant),
+      referee: vi.fn().mockResolvedValue({ verdict: 'survived' as const, durationMs: 1, output: '' }),
+      hunt: vi.fn().mockResolvedValue({ testPath, code: 'code', costUsd: 0.01 }),
+      prove: vi.fn().mockResolvedValue(goodProof),
+      publish: vi.fn().mockResolvedValue({ skipped: 'PUBLISH not set' }),
+      ...overrides,
+    });
+    const eventsOf = async (deps: ReturnType<typeof createFakeDeps>, runId: string) => deps.log(runId).readAll();
+    const tempDirs: string[] = [];
+    const make = (overrides: Parameters<typeof createFakeDeps>[0]) => {
+      const deps = createFakeDeps(overrides);
+      tempDirs.push(deps.tempDir);
+      return deps;
+    };
+    const saveHuntCheckpoint = async (deps: ReturnType<typeof createFakeDeps>, phase: 'hunt' | 'prove') => {
+      await fs.mkdir(deps.cfg.stateDir, { recursive: true });
+      await fs.writeFile(join(deps.cfg.stateDir, 'checkpoint.json'), JSON.stringify({
+        runId: '20240115-103000', startedAt: '2024-01-15T10:30:00.000Z', cycle: 1, phase, spentUsd: 0,
+        current: { mutantId: mutant.id, file: mutant.file, kind: mutant.kind, diff: mutant.diff, description: mutant.description, attempts: 1, testPath, testCode: 'code' },
+        stats: { planted: 1, killed: 0, survived: 1, proved: 0, parked: 0, prs: 0 },
+      }));
+    };
+
+    afterEach(async () => {
+      await Promise.all(tempDirs.splice(0).map((d) => fs.rm(d, { recursive: true, force: true })));
+    });
+
+    it.each([
+      [{ passesOnMain: false, mainOutput: 'boom on main' }, 'fails on the correct code: boom on main'],
+      [{ failsOnMutant: false, mutantOutput: 'all green' }, 'does not catch the bug. Test output with the bug applied: all green'],
+      [{ suiteGreenOnMain: false }, 'the full test suite failed'],
+    ])('tells the Hunter why the proof failed: %j', async (failure, expected) => {
+      const agents = crew({ prove: vi.fn().mockResolvedValueOnce({ ...goodProof, ...failure }).mockResolvedValue(goodProof) });
+      const checkpoint = await runNight(make({ agents, cfg: { maxCycles: 1 } }));
+      expect(agents.hunt).toHaveBeenCalledTimes(2);
+      expect(agents.hunt.mock.calls[0][3]).toBeUndefined();
+      expect(agents.hunt.mock.calls[1][3]).toContain(expected);
+      expect(checkpoint.stats.proved).toBe(1);
+    });
+
+    it.each([
+      ['hunter', crew({ hunt: vi.fn().mockResolvedValue({ error: 'Tirion failed', costUsd: 0.01 }) }), 1],
+      ['saboteur', crew({ plantMutant: vi.fn().mockResolvedValue({ rejected: 'tirion failed: x', costUsd: 0.01 }) }), 0],
+    ])('a write outside the sandbox stops the run even when the %s call failed', async (phase, agents, cleanChecks) => {
+      const dirtyPaths = vi.fn().mockResolvedValue(['src/evil.ts']).mockResolvedValueOnce([]);
+      for (let i = 0; i < cleanChecks; i++) dirtyPaths.mockResolvedValueOnce([]);
+      const deps = make({ agents, git: { dirtyPaths }, cfg: { maxCycles: 5 } });
+      const checkpoint = await runNight(deps);
+      const events = await eventsOf(deps, checkpoint.runId);
+      expect(events.find((e) => e.type === 'sandbox_escape')?.data).toMatchObject({ paths: ['src/evil.ts'], phase });
+      expect(events.at(-1)?.type).toBe('run_finished');
+      expect(events.filter((e) => e.type === 'cycle_started')).toHaveLength(1);
+      expect(checkpoint.phase).toBe('done');
+    });
+
+    it('counts only errors in a row: a finished cycle resets the counter', async () => {
+      const target = { file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 };
+      let calls = 0;
+      const scout = vi.fn().mockImplementation(async () => {
+        if (++calls % 5 !== 0) throw new Error('flaky');
+        return target;
+      });
+      const agents = crew({ scout, referee: vi.fn().mockResolvedValue({ verdict: 'killed' as const, durationMs: 1, output: '' }) });
+      const checkpoint = await runNight(make({ agents, cfg: { maxCycles: 2 } }));
+      expect(checkpoint.stats.killed).toBe(2);
+    });
+
+    it('resume: drops a mutant that no longer applies and starts a new cycle', async () => {
+      const agents = crew();
+      const deps = make({ agents, git: { applyPatch: vi.fn().mockResolvedValue(false) }, cfg: { maxCycles: 1 } });
+      await saveHuntCheckpoint(deps, 'hunt');
+      const checkpoint = await runNight(deps);
+      const events = await eventsOf(deps, checkpoint.runId);
+      expect(events.some((e) => e.type === 'cycle_error' && String(e.data.error).includes('Failed to apply mutant diff'))).toBe(true);
+      expect(agents.scout).toHaveBeenCalledTimes(1);
+      expect(checkpoint.phase).toBe('done');
+    });
+
+    it('resume: an error in the resumed phase does not crash the night', async () => {
+      const agents = crew({ prove: vi.fn().mockRejectedValueOnce(new Error('disk full')).mockResolvedValue(goodProof) });
+      const deps = make({ agents, cfg: { maxCycles: 1 } });
+      await saveHuntCheckpoint(deps, 'prove');
+      const checkpoint = await runNight(deps);
+      const events = await eventsOf(deps, checkpoint.runId);
+      expect(events.some((e) => e.type === 'cycle_error' && e.data.error === 'disk full')).toBe(true);
+      expect(checkpoint.stats.proved).toBe(1);
+    });
+
+    it('a stop while hunting keeps the mutant for the next run', async () => {
+      const stopSignal = { stopped: false };
+      const hunt = vi.fn().mockImplementation(async () => {
+        stopSignal.stopped = true;
+        return { error: 'stopped while waiting for a model', costUsd: null };
+      });
+      const checkpoint = await runNight(make({ agents: crew({ hunt }), stopSignal }));
+      expect(hunt).toHaveBeenCalledTimes(1);
+      expect(checkpoint.phase).toBe('hunt');
+      expect(checkpoint.current?.mutantId).toBe(mutant.id);
+      expect(checkpoint.stats.parked).toBe(0);
+    });
+  });
 });
