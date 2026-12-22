@@ -86,7 +86,7 @@ Fourth overnight run, [`runs/2026-12-21T14-01-10.478Z`](runs/2026-12-21T14-01-10
 
 - **27** bugs planted, **17** killed, **10** survived; **7** blind spots proved and published ([#12](https://github.com/NakulSingh156/ufo/pull/12)–[#18](https://github.com/NakulSingh156/ufo/pull/18)). Two of them, [#13](https://github.com/NakulSingh156/ufo/pull/13) and [#16](https://github.com/NakulSingh156/ufo/pull/16), catch the same `parseAuth` bug (#16 is now closed as a duplicate), and [#14](https://github.com/NakulSingh156/ufo/pull/14) repeats night 3's [#11](https://github.com/NakulSingh156/ufo/pull/11), so 5 of the 7 are new blind spots. Repeats are rejected since [#24](https://github.com/NakulSingh156/saboteur/pull/24).
 - **Independent check (Stryker):** 82.20% → **83.38%** (+1.18 points: 12 more mutants killed) ([`judge.json`](runs/2026-12-21T14-01-10.478Z/judge.json)).
-- The first run with the model cooldown ([#17](https://github.com/NakulSingh156/saboteur/pull/17)). NVIDIA was still slow at the start: 5 of 32 cycles were lost to provider failures, against 10 of 17 on night 3. A stalled model was benched for 30 minutes and the crew moved on to the next one, including Gemini.
+- The first run with the model cooldown ([#17](https://github.com/NakulSingh156/saboteur/pull/17)). NVIDIA was still slow at the start, and Gemini ran out of free quota near the end: 3 of 32 cycles were lost to provider failures, against 10 of 17 on night 3. A stalled model was benched for 30 minutes and the crew moved on to the next one, including Gemini.
 
 Known issues are tracked in [Issues](https://github.com/NakulSingh156/saboteur/issues).
 
@@ -141,7 +141,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the type check,
 
 - **Tirion** (Sonar): the main builder of all the code in `src/` and `test/`, and the model runner inside the crew. Models, free tiers only: NVIDIA-hosted models (Qwen, MiniMax, Kimi) by default, with Google Gemini flash as the fallback.
 - **Omega** (Future AGI): agent runtime and supervisor.
-- **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script. One exception to "Tirion writes the code": the model cooldown in [`src/tirion.ts`](src/tirion.ts) ([#17](https://github.com/NakulSingh156/saboteur/pull/17)) was written by Claude, because on 21 Dec the NVIDIA models Tirion runs on were too degraded to use (over 10 minutes for a one-character edit). The same goes for the Prettier default for `TARGET_FORMAT_CMD` ([#23](https://github.com/NakulSingh156/saboteur/pull/23)) and the duplicate-mutant check ([#24](https://github.com/NakulSingh156/saboteur/pull/24)) on 22 Dec, when NVIDIA stalled again and Gemini had used its free daily quota.
+- **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script. One exception to "Tirion writes the code": the model cooldown in [`src/tirion.ts`](src/tirion.ts) ([#17](https://github.com/NakulSingh156/saboteur/pull/17)) was written by Claude, because on 21 Dec the NVIDIA models Tirion runs on were too degraded to use (over 10 minutes for a one-character edit). The same goes for the Prettier default for `TARGET_FORMAT_CMD` ([#23](https://github.com/NakulSingh156/saboteur/pull/23)) and the duplicate-mutant check ([#24](https://github.com/NakulSingh156/saboteur/pull/24)) on 22 Dec, when Kimi and MiniMax stalled on NVIDIA, Qwen kept sending broken tool calls, and Gemini had used its free daily quota.
 
 ## Repo layout
 
