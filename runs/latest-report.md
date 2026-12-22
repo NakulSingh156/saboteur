@@ -13,7 +13,7 @@
 | src/punycode.ts | The basic-codepoint filter in the punycode encoder uses `o <= 128` instead of `o < 128`, so the code point U+0080 is passed through as a literal basic character instead of being encoded into the Punycode label, producing invalid encodings for domains containing it. | test/saboteur/14ae9f1f72.test.ts | https://github.com/NakulSingh156/ufo/pull/18 |
 
 Test-suite strength: 63.0%
-Killed: 17, Survived: 10, Parked: 2
+Killed: 17, Survived: 10, Parked: 3
 
 Total spend: $0.4544
 
