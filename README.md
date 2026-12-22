@@ -49,7 +49,7 @@ flowchart LR
 - **Bounded.** It stops at `MAX_CYCLES`, `MAX_HOURS` or `MAX_RUN_USD`, after 5 errors in a row, or on Ctrl+C. Ctrl+C (SIGINT/SIGTERM) only pauses the run: it logs `run_stopped` and the next `npm run night` resumes it. `MAX_HOURS` counts from the run's original start, so restarts don't reset the clock. After 3 provider failures in a row it backs off for 5 minutes.
 - **Sandboxed.** Tirion only works in git worktrees under `state/wt`. After every agent call the real target repo is checked: a stray test file is removed and logged as `sandbox_escape`, and any other write stops the run.
 - **Model fallback.** Each agent has a chain of models. If a provider is busy or out of quota, the next one is tried.
-- **Learns.** `state/memory.json` remembers which files and kinds of bugs survive, so later nights aim at the weakest spots. Dead resurrection commits are skipped.
+- **Learns.** `state/memory.json` remembers which files and kinds of bugs survive, so later nights aim at the weakest spots. Dead resurrection commits are skipped. A new mutant that adds the same line to the same file as an already-proved one, from any night, is rejected as a duplicate, so the same blind spot is not published twice.
 - **Readable log.** Every event goes to `runs/<runId>/events.jsonl` and becomes a morning report.
 
 ## Results so far
@@ -141,7 +141,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the type check,
 
 - **Tirion** (Sonar): the main builder of all the code in `src/` and `test/`, and the model runner inside the crew. Models, free tiers only: NVIDIA-hosted models (Qwen, MiniMax, Kimi) by default, with Google Gemini flash as the fallback.
 - **Omega** (Future AGI): agent runtime and supervisor.
-- **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script. One exception to "Tirion writes the code": the model cooldown in [`src/tirion.ts`](src/tirion.ts) ([#17](https://github.com/NakulSingh156/saboteur/pull/17)) was written by Claude, because on 21 Dec the NVIDIA models Tirion runs on were too degraded to use (over 10 minutes for a one-character edit).
+- **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script. One exception to "Tirion writes the code": the model cooldown in [`src/tirion.ts`](src/tirion.ts) ([#17](https://github.com/NakulSingh156/saboteur/pull/17)) was written by Claude, because on 21 Dec the NVIDIA models Tirion runs on were too degraded to use (over 10 minutes for a one-character edit). The same goes for the Prettier default for `TARGET_FORMAT_CMD` ([#23](https://github.com/NakulSingh156/saboteur/pull/23)) and the duplicate-mutant check ([#24](https://github.com/NakulSingh156/saboteur/pull/24)) on 22 Dec, when NVIDIA stalled again and Gemini had used its free daily quota.
 
 ## Repo layout
 
