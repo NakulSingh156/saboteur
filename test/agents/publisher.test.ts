@@ -29,7 +29,7 @@ describe('publisher', () => {
     deps = {
       exec: execMock,
       git: {},
-      cfg: { publish: true, targetPrRepo: 'owner/repo' },
+      cfg: { publish: true, targetPrRepo: 'owner/repo', targetBaseBranch: 'main' },
     };
   });
 
@@ -88,7 +88,8 @@ describe('publisher', () => {
   it('publish creates branch, commits, pushes and creates PR with correct args', async () => {
     execMock
       .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 }) // git remote get-url origin
-      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git checkout -b
+      .mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'no existing pr', timedOut: false, durationMs: 0 }) // gh pr list fails/returns non-zero
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git checkout -B
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git add
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git commit
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git push
@@ -97,18 +98,20 @@ describe('publisher', () => {
     const result = await publish(deps, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
 
     expect(result.url).toBe('https://github.com/owner/repo/pull/1');
-    expect(execMock).toHaveBeenCalledTimes(6);
+    expect(execMock).toHaveBeenCalledTimes(7);
     expect(execMock).toHaveBeenNthCalledWith(1, 'git', ['remote', 'get-url', 'origin'], { cwd: '/main-wt' });
-    expect(execMock).toHaveBeenNthCalledWith(2, 'git', ['checkout', '-b', 'saboteur/abc123'], { cwd: '/main-wt' });
-    expect(execMock).toHaveBeenNthCalledWith(3, 'git', ['add', 'test/foo.test.ts'], { cwd: '/main-wt' });
-    expect(execMock).toHaveBeenNthCalledWith(4, 'git', ['commit', '-m', 'test: cover test mutant (saboteur abc123)'], { cwd: '/main-wt' });
-    expect(execMock).toHaveBeenNthCalledWith(5, 'git', ['push', 'origin', 'saboteur/abc123'], { cwd: '/main-wt' });
-    expect(execMock).toHaveBeenNthCalledWith(6, 'gh', ['pr', 'create', '--repo', 'owner/repo', '--base', 'main', '--head', 'saboteur/abc123', '--title', 'Add test: test mutant', '--body-file', expect.stringContaining('saboteur-pr-abc123')], { cwd: '/main-wt' });
+    expect(execMock).toHaveBeenNthCalledWith(2, 'gh', ['pr', 'list', '--repo', 'owner/repo', '--head', 'saboteur/abc123', '--state', 'all', '--json', 'url', '--jq', '.[0].url // ""'], { cwd: '/main-wt' });
+    expect(execMock).toHaveBeenNthCalledWith(3, 'git', ['checkout', '-B', 'saboteur/abc123'], { cwd: '/main-wt' });
+    expect(execMock).toHaveBeenNthCalledWith(4, 'git', ['add', 'test/foo.test.ts'], { cwd: '/main-wt' });
+    expect(execMock).toHaveBeenNthCalledWith(5, 'git', ['commit', '-m', 'test: cover test mutant (saboteur abc123)'], { cwd: '/main-wt' });
+    expect(execMock).toHaveBeenNthCalledWith(6, 'git', ['push', 'origin', 'saboteur/abc123'], { cwd: '/main-wt' });
+    expect(execMock).toHaveBeenNthCalledWith(7, 'gh', ['pr', 'create', '--repo', 'owner/repo', '--base', 'main', '--head', 'saboteur/abc123', '--title', 'Add test: test mutant', '--body-file', expect.stringContaining('saboteur-pr-abc123')], { cwd: '/main-wt' });
   });
 
   it('publish returns skipped when gh pr create fails', async () => {
     execMock
       .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '\n', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
@@ -148,6 +151,7 @@ describe('publisher', () => {
   it('publish returns skipped when git push fails', async () => {
     execMock
       .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '\n', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
@@ -160,6 +164,7 @@ describe('publisher', () => {
   it('parses https origin URL correctly', async () => {
     execMock
       .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo\n', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '\n', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
@@ -173,6 +178,7 @@ describe('publisher', () => {
   it('parses git@ origin URL correctly', async () => {
     execMock
       .mockResolvedValueOnce({ code: 0, stdout: 'git@github.com:owner/repo\n', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '\n', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
@@ -190,7 +196,8 @@ describe('publisher', () => {
     };
     execMock
       .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 }) // git remote get-url origin
-      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git checkout -b
+      .mockResolvedValueOnce({ code: 0, stdout: '\n', stderr: '', timedOut: false, durationMs: 0 }) // gh pr list
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git checkout -B
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // npx prettier --write test/foo.test.ts
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git add
       .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git commit
@@ -199,8 +206,52 @@ describe('publisher', () => {
 
     const result = await publish(depsWithFormat, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
     expect(result.url).toBe('https://github.com/owner/repo/pull/1');
-    expect(execMock).toHaveBeenNthCalledWith(3, 'npx', ['prettier', '--write', 'test/foo.test.ts'], { cwd: '/main-wt' });
-    expect(execMock).toHaveBeenNthCalledWith(4, 'git', ['add', 'test/foo.test.ts'], { cwd: '/main-wt' });
+    expect(execMock).toHaveBeenNthCalledWith(4, 'npx', ['prettier', '--write', 'test/foo.test.ts'], { cwd: '/main-wt' });
+    expect(execMock).toHaveBeenNthCalledWith(5, 'git', ['add', 'test/foo.test.ts'], { cwd: '/main-wt' });
+  });
+
+  it('skips and returns existing PR url when pr already exists', async () => {
+    execMock
+      .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo/pull/42\n', stderr: '', timedOut: false, durationMs: 0 });
+
+    const result = await publish(deps, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
+    expect(result.skipped).toBe('PR already exists: https://github.com/owner/repo/pull/42');
+    expect(execMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses targetBaseBranch from config when creating PR', async () => {
+    const depsWithBase = {
+      ...deps,
+      cfg: { ...deps.cfg, targetBaseBranch: 'develop' },
+    };
+    execMock
+      .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '\n', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo/pull/1\n', stderr: '', timedOut: false, durationMs: 0 });
+
+    const result = await publish(depsWithBase, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
+    expect(result.url).toBe('https://github.com/owner/repo/pull/1');
+    expect(execMock).toHaveBeenNthCalledWith(7, 'gh', ['pr', 'create', '--repo', 'owner/repo', '--base', 'develop', '--head', 'saboteur/abc123', '--title', 'Add test: test mutant', '--body-file', expect.any(String)], { cwd: '/main-wt' });
+  });
+
+  it('does not force push when gh pr list fails', async () => {
+    execMock
+      .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'gh cli error', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo/pull/1\n', stderr: '', timedOut: false, durationMs: 0 });
+
+    const result = await publish(deps, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
+    expect(result.url).toBe('https://github.com/owner/repo/pull/1');
+    expect(execMock).toHaveBeenNthCalledWith(6, 'git', ['push', 'origin', 'saboteur/abc123'], { cwd: '/main-wt' });
   });
 
   it('skips when format command exits non-zero', async () => {
@@ -210,11 +261,19 @@ describe('publisher', () => {
     };
     execMock
       .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 }) // git remote get-url origin
-      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git checkout -b
+      .mockResolvedValueOnce({ code: 0, stdout: '\n', stderr: '', timedOut: false, durationMs: 0 }) // gh pr list
+      .mockResolvedValueOnce({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 }) // git checkout -B
       .mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'format error details', timedOut: false, durationMs: 0 }); // npx prettier --write test/foo.test.ts
 
     const result = await publish(depsWithFormat, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
     expect(result.skipped).toContain('format failed: format error details');
-    expect(execMock).toHaveBeenCalledTimes(3); // Should not proceed to git add
+    expect(execMock).toHaveBeenCalledTimes(4); // Should not proceed to git add
+  });
+
+  it('replaces a leftover branch of a crashed publish when no PR uses it', async () => {
+    execMock.mockResolvedValue({ code: 0, stdout: '', stderr: '', timedOut: false, durationMs: 0 })
+      .mockResolvedValueOnce({ code: 0, stdout: 'https://github.com/owner/repo.git\n', stderr: '', timedOut: false, durationMs: 0 });
+    await publish(deps, '/main-wt', mockMutant, 'test/foo.test.ts', mockProof, 'run-123');
+    expect(execMock).toHaveBeenCalledWith('git', ['push', '--force', 'origin', 'saboteur/abc123'], { cwd: '/main-wt' });
   });
 });
