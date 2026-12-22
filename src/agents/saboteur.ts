@@ -71,6 +71,7 @@ export async function plantMutant(
       }
 
       text = result.text;
+      await deps.git.uncommit(deps.worktree);
       diff = await deps.git.diff(deps.worktree);
       if (diff.trim()) break;
 

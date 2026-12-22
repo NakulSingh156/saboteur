@@ -21,6 +21,7 @@ describe("saboteur", () => {
     return {
       diff: vi.fn().mockResolvedValue(""),
       resetHard: vi.fn().mockResolvedValue(undefined),
+      uncommit: vi.fn().mockResolvedValue(undefined),
       applyPatch: vi.fn().mockResolvedValue(true),
       showPatch: vi.fn().mockResolvedValue(""),
       headSha: vi.fn().mockResolvedValue(""),

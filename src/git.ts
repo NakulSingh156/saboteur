@@ -4,6 +4,9 @@ import { Exec } from './exec.js';
 import { errnoCode } from './errors.js';
 
 export class Git {
+  // worktree path -> commit it was created at
+  private readonly bases = new Map<string, string>();
+
   constructor(private exec: Exec, private repo: string) {}
 
   async headSha(ref: string = 'HEAD'): Promise<string> {
@@ -15,6 +18,8 @@ export class Git {
   async addWorktree(path: string, ref: string): Promise<void> {
     const res = await this.exec('git', ['worktree', 'add', '--detach', path, ref], { cwd: this.repo });
     if (res.code !== 0) throw new Error(`git worktree add failed: ${res.stderr}`);
+    const head = await this.exec('git', ['rev-parse', 'HEAD'], { cwd: path });
+    if (head.code === 0) this.bases.set(path, head.stdout.trim());
 
     // symlink <repo>/node_modules into it
     const target = join(this.repo, 'node_modules');
@@ -39,7 +44,16 @@ export class Git {
     return res.stdout;
   }
 
+  /**
+   * Agents sometimes commit or stage their work. Undo that but keep the files,
+   * so the work shows up as plain changes against the commit we started from.
+   */
+  async uncommit(cwd: string): Promise<void> {
+    await this.exec('git', ['reset', '--quiet', this.bases.get(cwd) ?? 'HEAD'], { cwd });
+  }
+
   async resetHard(cwd: string): Promise<void> {
+    await this.uncommit(cwd);
     await this.exec('git', ['checkout', '--', '.'], { cwd });
     await this.exec('git', ['clean', '-fd'], { cwd });
   }
