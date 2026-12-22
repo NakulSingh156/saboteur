@@ -76,17 +76,13 @@ describe('report', () => {
       // Same mutantId parked in cycle 3 and again in cycle 9 -> counts as 2
       { ts: '2024-01-01T00:00:01.000Z', runId: 'run1', cycle: 3, type: 'mutant_parked', data: { mutantId: 'mut-1' } },
       { ts: '2024-01-01T00:00:02.000Z', runId: 'run1', cycle: 9, type: 'mutant_parked', data: { mutantId: 'mut-1' } },
-      // Mutant parked in cycle 3 and proved in cycle 9 -> counts as 1 (proved in cycle 9, parked in cycle 3) wait, prompt says: "a case where it is parked in cycle 3 and proved in cycle 9 and counts as 1"
-      // Wait, if it is parked in cycle 3 and proved in cycle 9, does it count as parked or not?
-      // "a pair is parked when it has a 'mutant_parked' or 'test_failed_proof' event and no 'test_proved' event with the same cycle and mutantId."
-      // Ah, "same cycle and mutantId"! So parked in cycle 3 and proved in cycle 9 means cycle 3 has mutant_parked for mut-2, and cycle 9 has test_proved for mut-2. Since cycle 3 has no test_proved for mut-2, cycle 3:mut-2 is parked!
+      // Parked in cycle 3, proved when planted again in cycle 9 -> cycle 3 still counts
       { ts: '2024-01-01T00:00:03.000Z', runId: 'run1', cycle: 3, type: 'mutant_parked', data: { mutantId: 'mut-2' } },
       { ts: '2024-01-01T00:00:04.000Z', runId: 'run1', cycle: 9, type: 'test_proved', data: { mutantId: 'mut-2', file: 'f2.ts', description: 'd', testPath: 't.ts' } },
       { ts: '2024-01-01T00:00:05.000Z', runId: 'run1', cycle: 1, type: 'run_finished', data: {} },
     ];
     const memory: Memory = { version: 1, files: {}, patterns: [] };
     const report = morningReport(events, memory);
-    // mut-1 cycle 3, mut-1 cycle 9, mut-2 cycle 3 -> total 3 parked pairs
     expect(report).toContain('Killed: 0, Survived: 0, Parked: 3');
   });
 
