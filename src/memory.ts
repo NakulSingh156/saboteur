@@ -16,6 +16,7 @@ export interface Memory {
     at: string;
   }[];
   deadCommits?: string[];
+  usedCommits?: string[];
 }
 
 import { promises as fs } from 'node:fs';
@@ -36,10 +37,13 @@ export class MemoryStore {
       if (!parsed.deadCommits) {
         parsed.deadCommits = [];
       }
+      if (!parsed.usedCommits) {
+        parsed.usedCommits = [];
+      }
       return parsed;
     } catch (e: unknown) {
       if (errnoCode(e) === 'ENOENT') {
-        return { version: 1, files: {}, patterns: [], deadCommits: [] };
+        return { version: 1, files: {}, patterns: [], deadCommits: [], usedCommits: [] };
       }
       throw new Error(`Failed to load memory from ${this.file}: ${e instanceof Error ? e.message : String(e)}`);
     }

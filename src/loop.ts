@@ -450,6 +450,13 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
       const target = await (agents.scout ?? (await import('./agents/scout.js')).scout)({
         git, sonar, cfg, memory, listSrcFiles, rng, cycle: cycleNum, usedCommits
       });
+      if (target.commit?.sha && !memory.usedCommits?.includes(target.commit.sha)) {
+        memory = {
+          ...memory,
+          usedCommits: [...(memory.usedCommits ?? []), target.commit.sha]
+        };
+        await memoryStore.save(memory);
+      }
       await runLog.append(cycleNum, 'target_chosen', { file: target.file, kind: target.kind, reason: target.reason });
 
       checkpoint.phase = 'sabotage';
