@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { judge, summarizeMutationReport, JudgeResult } from '../src/judge.js';
+import { judge, summarizeMutationReport } from '../src/judge.js';
 import { Config } from '../src/config.js';
 import { Exec, ExecResult, ExecOptions } from '../src/exec.js';
 import { Git } from '../src/git.js';

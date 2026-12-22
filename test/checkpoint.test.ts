@@ -1,9 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { CheckpointStore, freshCheckpoint, Checkpoint, Phase } from '../src/checkpoint.js';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { CheckpointStore, freshCheckpoint } from '../src/checkpoint.js';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import os from 'node:os';
-import { errnoCode } from '../src/errors.js';
 
 describe('CheckpointStore', () => {
   let tmpDir: string;

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { prove } from "../../src/agents/prover.js";
 import { Exec } from "../../src/exec.js";
 import { Git } from "../../src/git.js";
@@ -70,7 +70,6 @@ describe("prover", () => {
   });
 
   it("gives suiteGreenOnMain false when reverse mutant patch fails", async () => {
-    let patchCalls = 0;
     const mockExec: Exec = async () => ({ code: 0, stdout: "ok", stderr: "", timedOut: false, durationMs: 10 });
     const mockGit = { 
       applyPatch: async (_wt: string, _diff: string, reverse?: boolean) => {

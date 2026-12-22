@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { runNight } from '../src/loop.js';
 import { Config } from '../src/config.js';
 import { Exec, ExecResult } from '../src/exec.js';
@@ -8,8 +8,6 @@ import { TirionRunner, TirionResult } from '../src/tirion.js';
 import { CheckpointStore } from '../src/checkpoint.js';
 import { MemoryStore } from '../src/memory.js';
 import { RunLog } from '../src/runlog.js';
-import { Ledger } from '../src/ledger.js';
-import { Target } from '../src/agents/scout.js';
 import { Mutant } from '../src/agents/saboteur.js';
 import { Proof } from '../src/agents/prover.js';
 import { promises as fs } from 'node:fs';

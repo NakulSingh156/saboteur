@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Git } from '../src/git.js';
-import { Exec, ExecResult } from '../src/exec.js';
+import { Exec } from '../src/exec.js';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import os from 'node:os';

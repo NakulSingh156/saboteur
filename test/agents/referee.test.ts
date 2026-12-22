@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { referee } from "../../src/agents/referee.js";
 import { Exec } from "../../src/exec.js";
 import { Config } from "../../src/config.js";
