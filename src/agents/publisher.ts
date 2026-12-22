@@ -24,7 +24,7 @@ export function shortTitle(text: string, max: number): string {
       result = result.slice(0, max);
     }
     // Strip trailing punctuation/commas
-    result = result.replace(/[.,;:,\s]+$/, '');
+    while (/[.,;:\s]$/.test(result)) result = result.slice(0, -1);
     // Append ellipsis
     result += '\u2026';
   }
@@ -40,7 +40,8 @@ function ensureTrailingNewline(filePath: string): void {
     fs.writeFileSync(filePath, content + '\n');
   } else if (content.endsWith('\n\n')) {
     // Ensure exactly one trailing newline
-    const trimmed = content.replace(/\n+$/, '\n');
+    let trimmed = content;
+    while (trimmed.endsWith('\n\n')) trimmed = trimmed.slice(0, -1);
     fs.writeFileSync(filePath, trimmed);
   }
 }
@@ -128,10 +129,24 @@ export async function publish(
     return { skipped: `origin ${originOwnerRepo} is not TARGET_PR_REPO ${deps.cfg.targetPrRepo}` };
   }
 
+  // After a crash while publishing, the branch may already be there. If a PR uses it, leave it alone.
+  const prListResult = await deps.exec('gh', [
+    'pr', 'list',
+    '--repo', deps.cfg.targetPrRepo,
+    '--head', branch,
+    '--state', 'all',
+    '--json', 'url',
+    '--jq', '.[0].url // ""'
+  ], { cwd: mainWt });
+  const existingUrl = prListResult.stdout.trim();
+  if (prListResult.code === 0 && existingUrl) {
+    return { skipped: `PR already exists: ${existingUrl}` };
+  }
+
   // Create branch
-  const checkoutResult = await deps.exec('git', ['checkout', '-b', branch], { cwd: mainWt });
+  const checkoutResult = await deps.exec('git', ['checkout', '-B', branch], { cwd: mainWt });
   if (checkoutResult.code !== 0) {
-    return { skipped: `git checkout -b failed: ${checkoutResult.stderr.slice(-300)}` };
+    return { skipped: `git checkout -B failed: ${checkoutResult.stderr.slice(-300)}` };
   }
 
   // Ensure test file ends with exactly one newline
@@ -160,7 +175,9 @@ export async function publish(
   }
 
   // Push
-  const pushResult = await deps.exec('git', ['push', 'origin', branch], { cwd: mainWt });
+  // Force only when we know no PR uses the branch: then it is a leftover of our own crash.
+  const pushArgs = prListResult.code === 0 ? ['push', '--force', 'origin', branch] : ['push', 'origin', branch];
+  const pushResult = await deps.exec('git', pushArgs, { cwd: mainWt });
   if (pushResult.code !== 0) {
     return { skipped: `git push failed: ${pushResult.stderr.slice(-300)}` };
   }
@@ -173,7 +190,7 @@ export async function publish(
   const prResult = await deps.exec('gh', [
     'pr', 'create',
     '--repo', deps.cfg.targetPrRepo,
-    '--base', 'main',
+    '--base', deps.cfg.targetBaseBranch,
     '--head', branch,
     '--title', title,
     '--body-file', tmpBody
