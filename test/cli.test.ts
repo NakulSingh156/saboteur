@@ -225,13 +225,10 @@ describe('main function', () => {
       }));
       resetArgv(['status']);
       await main();
-      expect(console.log).toHaveBeenCalledWith(JSON.stringify({
-        runId: 'test-run-123',
-        cycle: 5,
-        phase: 'hunt',
-        spentUsd: 0.5,
-        stats: { planted: 10, killed: 5, survived: 3, proved: 2, parked: 1, prs: 0 },
-      }));
+      const output = vi.mocked(console.log).mock.calls.map(c => c[0]).join('\n');
+      expect(output).toContain('Night: test-run-123');
+      expect(output).toContain('Cycle 5, Phase hunt');
+      expect(output).toContain('Totals: planted 10, killed 5, survived 3, proved 2, parked 1, prs 0');
     } finally {
       process.env = originalEnv;
       await rm(tempDir, { recursive: true, force: true });
