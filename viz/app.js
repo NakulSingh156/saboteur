@@ -1,10 +1,10 @@
 import { BLOCKS, FLOORS, PARTS } from './parts.js';
 import { COLOR, Scene, SHAFT } from './draw.js';
-import { FLOOR_INDEX, Night, clip, duration, prName } from './night.js';
+import { FLOOR_INDEX, Night, brief, clip, duration, prName, rejected } from './night.js';
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const css = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+const css = (name) => parseFloat(getComputedStyle(document.body).getPropertyValue(name));
 const floorOf = (id) => FLOORS.findIndex((f) => f.id === id);
 const clockText = (t, seconds = false) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
 const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
@@ -26,12 +26,13 @@ class Spring {
   }
 }
 const cam = { x: new Spring(0, 42, 1), y: new Spring(0, 42, 1), zoom: new Spring(Math.log(20), 42, 1), yaw: new Spring(45, 60, 1), tilt: new Spring(24, 60, 1) };
+const middle = { x: new Spring(innerWidth / 2, 60, 1), y: new Spring(innerHeight / 2, 60, 1) };
 const explode = new Spring(0, 34, 0.86);
 const cabin = new Spring(7, 46, 0.95);
 const partSprings = new Map([...PARTS.keys()].map((id) => [id, { lit: new Spring(0, 160, 1), alpha: new Spring(1, 90, 1), open: new Spring(0, 48, 0.9), hover: new Spring(0, 300, 1) }]));
 
 // ---------------------------------------------------------------- what the viewer looks at
-const look = { focus: null, level: 1, hover: null, free: false };
+const look = { focus: null, level: 1, hover: null, free: false, beside: [] };
 
 function stageRect() {
   const pad = 14;
@@ -55,7 +56,7 @@ function settled(measure) {
 function flatBounds(ids) {
   let [l, t, r, b] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const id of ids) {
-    const [x0, y0, z0, x1, y1, z1] = scene.bounds(id);
+    const [x0, y0, z0, x1, y1, z1] = scene.reach(id);
     for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) {
       const [fx, fy] = scene.flat(x, y, z);
       l = Math.min(l, fx); r = Math.max(r, fx); t = Math.min(t, fy); b = Math.max(b, fy);
@@ -75,25 +76,34 @@ function frame(ids, room = { l: 0, r: 0, t: 0, b: 0 }, maxZoom = 90) {
 }
 
 function reframe() {
+  const caption = tour.on ? 104 : 0;
+  const s = stageRect();
+  middle.x.target = s.x + s.w / 2;
+  middle.y.target = s.y + s.h / 2;
   const small = innerWidth < 1600;
   if (!look.focus) {
     const apart = explode.target === 1;
-    frame([...PARTS.keys()], { l: small ? (apart ? 170 : 118) : apart ? 300 : 150, r: small ? 6 : 24, t: apart ? 16 : small ? 34 : 40, b: small ? 26 : 34 });
+    frame([...PARTS.keys()], { l: small ? (apart ? 170 : 118) : apart ? 300 : 150, r: small ? 6 : 24, t: apart ? 16 : small ? 34 : 40, b: (small ? 26 : 34) + caption });
     return;
   }
-  const near = look.level === 3 ? 1 : 0;
-  const side = (small ? 165 : 215) - near * 40;
-  frame([look.focus], { l: side, r: side, t: 40, b: 40 }, small ? 62 : 84);
+  if (look.beside.length) { frame([look.focus, ...look.beside], { l: 60, r: 60, t: 70, b: 40 + caption }); return; }
+  // both label columns must fit beside the part
+  const wide = Math.max(...labels.get(look.focus).inner.map((n) => n.offsetWidth)) + 44, one = columns(PARTS.get(look.focus)) === 1;
+  frame([look.focus], { l: one ? 20 : wide, r: wide, t: 40, b: 40 + caption }, small ? 62 : 84);
+
 }
 
-function focus(id, level = id ? 2 : 1) {
+function focus(id, level = id ? 2 : 1, beside = []) {
   if (tour.on && !tour.moving) endTour();
   look.focus = id;
+  look.beside = beside;
   look.level = id ? level : 1;
+  document.body.classList.toggle('records', look.level === 3);
+  document.body.classList.toggle('inside', Boolean(id));
   for (const [key, s] of partSprings) {
     const linked = !id || key === id || neighbours(id).has(key);
-    s.alpha.target = !id || key === id ? 1 : linked ? 0.34 : 0.1;
-    s.open.target = key === id ? 1 : 0;
+    s.alpha.target = !id || key === id || beside.includes(key) ? 1 : linked ? 0.3 : 0.06;
+    s.open.target = key === id && !beside.length ? 1 : 0;
   }
   reframe();
   drawPanel();
@@ -212,6 +222,7 @@ function tick(now) {
   const steps = Math.max(1, Math.ceil(dt / 0.012));
   for (let i = 0; i < steps; i++) for (const s of springs) busy = s.step(dt / steps) || busy;
 
+  scene.setCenter(middle.x.value, middle.y.value);
   Object.assign(scene.view, { x: cam.x.value, y: cam.y.value, zoom: Math.exp(cam.zoom.value), yaw: cam.yaw.value, tilt: cam.tilt.value });
   scene.explode = Math.max(0, explode.value);
   for (const [id, s] of partSprings) {
@@ -240,7 +251,7 @@ function tick(now) {
   if (busy || (player.mode === 'live' && player.status === 'working')) requestAnimationFrame(tick);
   else { running = false; drawText(); }
 }
-const springs = [...Object.values(cam), explode, cabin, ...[...partSprings.values()].flatMap((s) => Object.values(s))];
+const springs = [...Object.values(cam), ...Object.values(middle), explode, cabin, ...[...partSprings.values()].flatMap((s) => Object.values(s))];
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const ease = (t) => { const x = clamp(t); return x * x * (3 - 2 * x); };
 
@@ -283,7 +294,7 @@ function placeLabels(active) {
   const steps = night && player.mode !== 'still' && active.size ? night.activeAt(player.t) : [];
   for (const f of FLOORS) {
     const { node, note } = labels.get(f.id), z = scene.floorZ(floorOf(f.id)) + (f.roof ? 1 : f.h * 0.5);
-    const alpha = look.focus ? (1 - away) * partSprings.get(f.id).alpha.value : 1 - away;
+    const alpha = look.beside.length ? 0 : look.focus ? (1 - away) * partSprings.get(f.id).alpha.value : 1 - away;
     const [ex, ey] = scene.project(f.id === 'storage' ? -5.7 : -5, f.id === 'storage' ? 5.7 : 5, z);
     const x = shaftLeft - 26;
     place(node, x, ey - 17, alpha, -100);
@@ -295,7 +306,7 @@ function placeLabels(active) {
   }
   for (const b of BLOCKS) {
     const { node, note } = labels.get(b.id), [x0, y0, , x1, y1, z1] = scene.bounds(b.id);
-    const alpha = (look.focus ? (1 - away) : 1) * partSprings.get(b.id).alpha.value;
+    const alpha = (look.focus && !look.beside.length ? 1 - away : 1) * partSprings.get(b.id).alpha.value;
     const [x, y] = b.label === 'above' ? scene.project((x0 + x1) / 2, (y0 + y1) / 2, z1 + 0.6) : scene.project(x1, y1, 0);
     place(node, x, b.label === 'above' ? y - node.offsetHeight - 6 : y + 8, alpha, -50);
     const now = steps.filter((s) => s.to === b.id).at(-1);
@@ -306,15 +317,20 @@ function placeLabels(active) {
   for (const p of PARTS.values()) placeInner(p, look.focus === p.id ? away : 0);
 }
 
+/** Blocks and drawers read best with every name on one side. */
+const columns = (p) => (p.storeys || p.id === 'storage' ? 1 : 2);
+
 /** Names of the things inside a part, in two columns beside it, joined by a line. */
 function placeInner(p, alpha) {
   const nodes = labels.get(p.id).inner;
   if (alpha < 0.02) { for (const n of nodes) place(n, 0, 0, 0); return; }
-  const outline = scene.outline(p.id), xs = outline.map(([x]) => x), ys = outline.map(([, y]) => y);
+  const [x0, y0, z0, x1, y1, z1] = scene.reach(p.id), corners = [];
+  for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) corners.push(scene.project(x, y, z));
+  const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y);
   const left = Math.min(...xs), right = Math.max(...xs), items = innerAnchors(p).map((a, i) => ({ a, n: nodes[i] }));
-  const middle = [...items].sort((m, n) => m.a[0] - n.a[0]);
-  const cut = p.storeys || p.id === 'storage' ? 0 : Math.ceil(items.length / 2);
-  for (const [side, group] of [['l', middle.slice(0, cut)], ['r', middle.slice(cut)]]) {
+  const across = [...items].sort((m, n) => m.a[0] - n.a[0]);
+  const cut = columns(p) === 1 ? 0 : Math.ceil(items.length / 2);
+  for (const [side, group] of [['l', across.slice(0, cut)], ['r', across.slice(cut)]]) {
     group.sort((m, n) => m.a[1] - n.a[1]);
     const gap = 58, top = Math.max(Math.min(...ys), Math.min(...group.map((g) => g.a[1])) - 20);
     let y = top;
@@ -392,7 +408,7 @@ function drawPanel() {
   }
   if (!p || !night) return;
   const t = player.mode === 'still' ? Infinity : player.t, stats = night.statsAt(p.id, t);
-  const facts = [['Built with', p.tech], ['Code', p.src], ['Used', p.id === 'loop' ? `${night.totalsAt(t).cycles} bugs` : `${stats.calls} times`]];
+  const facts = [['Built with', p.tech], ['Code', p.src], ['Used', p.id === 'loop' ? `${night.totalsAt(t).cycles} bugs` : !stats.calls && !night.summary.traced ? 'not recorded' : `${stats.calls} times`]];
   if (stats.average !== null) facts.push(['Usually takes', duration(stats.average)]);
   if (stats.calls) facts.push(['Failed', String(stats.failed)]);
   const parts = [el('p', { className: 'tag', textContent: p.n ? `${String(p.n).padStart(2, '0')} / Agent` : p.outside ? 'Outside service' : 'On this computer' }), el('h2', { textContent: p.name }), el('p', { textContent: p.what }),
@@ -405,13 +421,17 @@ function drawPanel() {
     parts.push(el('h3', { textContent: recent.length ? 'Latest' : 'Nothing logged' }));
     if (recent.length) {
       parts.push(el('ol', {}, ...recent.map((s) => el('li', { className: s.ok === false ? 'bad' : '' }, el('time', { textContent: clockText(s.t0, true) }),
-        el('span', {}, s.what, ...(s.note ? [el('small', { textContent: noteText(s.note) })] : [])), el('span', { textContent: s.t1 === null ? '' : duration(s.t1 - s.t0) })))));
+        el('span', {}, s.what, ...(s.note ? [el('small', { textContent: noteText(s.note) })] : [])), el('span', { className: 'took', textContent: s.t1 === null ? '' : brief(s.t1 - s.t0) })))));
     } else parts.push(el('p', { textContent: night.summary.traced ? 'The crew hasn’t used this part yet.' : 'This night was recorded before the crew logged this part.' }));
   }
   $('part').replaceChildren(...parts);
 }
 
-const noteText = (note) => (note.startsWith('https://github.com/') ? prName(note) : note.replace(/^src\//, ''));
+function noteText(note) {
+  if (note.startsWith('https://github.com/')) return prName(note);
+  const reason = /^thrown away: (.*)/.exec(note);
+  return clip(reason ? rejected(reason[1]) : note.replace(/^src\//, ''), 90);
+}
 
 /** The record as it is in the log, with a bug's diff shown as a diff. */
 function recordView(e) {
@@ -470,14 +490,15 @@ function tourStops() {
   const c = night.bestCycle(), totals = night.totalsAt(Infinity), of = (type) => night.events.filter((e) => e.cycle === c.n && e.type === type);
   const steps = (id) => night.steps.filter((s) => s.cycle === c.n && s.to === id && s.from === 'loop');
   const span = (id) => { const s = steps(id); return s.length ? [s[0].t0 - 1, s.at(-1).t1 + 1] : null; };
+  const plant = span('saboteur'), handOver = plant && plant[0] + (plant[1] - plant[0]) * 0.4;
   const model = of('model_attempt').filter((e) => e.data.ok).map((e) => String(e.data.model).split(/[:/]/).pop());
   const survived = of('mutant_survived')[0], url = of('pr_opened')[0]?.data.url;
   const bug = of('mutant_planted')[0]?.data.description ?? c.bug ?? '';
   return [
     { ms: 6500, text: `Your agents take the night shift. This night the crew tried ${totals.cycles} bugs and proved ${totals.proved} new tests. Here is one of them.`, seek: c.t0 - 1 },
     { ms: 5000, focus: 'scout', play: span('scout'), text: `Scout picks the file most likely to hide a bug: ${c.file}.` },
-    { ms: 7500, focus: 'saboteur', play: span('saboteur'), text: `Saboteur has ${model[0] ?? 'a model'} plant one small bug: ${clip(bug, 130)}` },
-    { ms: 6500, focus: 'runner', text: 'Every model call runs under Omega. If a model hangs or runs out of quota, the next one takes over.' },
+    { ms: 7500, focus: 'saboteur', play: plant && [plant[0], handOver], text: `Saboteur has ${model[0] ?? 'a model'} plant one small bug: ${clip(bug, 130)}` },
+    { ms: 6500, focus: 'runner', beside: ['gemini', 'nvidia'], play: plant && [handOver, plant[1]], text: 'Every model call runs under Omega. If a model hangs or runs out of quota, the next one takes over.' },
     { ms: 5500, focus: 'referee', play: span('referee'), text: `ufo’s own 489 tests run${survived?.data.durationMs ? ` for ${duration(survived.data.durationMs)}` : ''}. They all still pass, so this is a blind spot.` },
     { ms: 6500, focus: 'hunter', play: span('hunter'), text: 'Hunter has a model write one test that catches the bug.' },
     { ms: 6500, focus: 'prover', play: span('prover'), text: 'Prover checks it: the test passes on correct code, fails with the bug, and ufo’s other tests still pass.' },
@@ -502,7 +523,7 @@ function nextStop() {
   tour.at = performance.now();
   tour.moving = true;
   if (Boolean(s.explode) !== (explode.target === 1)) setExplode(Boolean(s.explode));
-  focus(s.focus ?? null);
+  focus(s.focus ?? null, s.focus ? 2 : 1, s.beside ?? []);
   tour.moving = false;
   if (s.seek) seek(s.seek);
   if (s.play) { seek(s.play[0]); tour.speed = (s.play[1] - s.play[0]) / Math.max(1500, s.ms - 2400); tour.from = tour.at + 1100; tour.until = s.play[1]; } else { player.playing = false; tour.from = Infinity; }
@@ -647,11 +668,12 @@ $('timeline').addEventListener('pointermove', (e) => { if (e.buttons) scrub(e); 
 
 function layout() {
   scene.resize(innerWidth, innerHeight, devicePixelRatio || 1);
-  const s = stageRect();
-  scene.setCenter(s.x + s.w / 2, s.y + s.h / 2);
   reframe();
+  arrive();
 }
-addEventListener('resize', () => { layout(); for (const s of Object.values(cam)) s.value = s.target; wake(); });
+/** Puts the camera where it is going, without the glide. */
+function arrive() { for (const s of [...Object.values(cam), ...Object.values(middle)]) { s.value = s.target; s.velocity = 0; } }
+addEventListener('resize', () => { layout(); wake(); });
 
 // ---------------------------------------------------------------- data
 const get = async (path) => (await fetch(`/viz/api/${path}`)).json();
@@ -726,7 +748,6 @@ async function main() {
   await openRun(best.runId);
   layout();
   cabin.value = cabin.target = night.floorAt(night.end);
-  for (const s of Object.values(cam)) s.value = s.target;
   player.t = night.end;
   drawPanel();
   drawTotals(night.totalsAt(Infinity));

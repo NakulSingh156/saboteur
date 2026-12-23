@@ -145,7 +145,7 @@ export const BLOCKS = [
     storeys: [{ h: 1.4, name: 'Source', note: 'one small bug' }, { h: 1.4, name: 'Tests', note: 'ufo’s own 489' }],
   },
   {
-    id: 'github', name: 'GitHub', at: [-2.6, 20.6], size: [5.4, 5.4], outside: true, label: 'below',
+    id: 'github', name: 'GitHub', at: [1.3, 23.7], size: [5.4, 5.4], outside: true, label: 'below',
     what: 'Where a person reads the pull request and decides. The crew never merges.',
     tech: 'GitHub CLI', src: 'src/agents/publisher.ts', short: 'a person reviews the test',
     storeys: [{ h: 2.2, name: 'Branches', note: 'one per bug' }, { h: 2.6, name: 'Pull requests', note: 'one per proved test' }],

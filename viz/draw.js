@@ -83,6 +83,16 @@ export class Scene {
     return [b.at[0] + dx - w / 2, b.at[1] + dy - d / 2, 0, b.at[0] + dx + w / 2, b.at[1] + dy + d / 2, this.blockHeight(b)];
   }
 
+  /** Like bounds, with the walls or drawers that slide out of an open floor. */
+  reach(id) {
+    const b = this.bounds(id), i = FLOORS.findIndex((f) => f.id === id);
+    if (i < 0) return b;
+    const open = Math.max(this.parts.get(id).open, this.explode);
+    if (id === 'storage') return [b[0], b[1], b[2], b[3] + open * 3.4, b[4], b[5]];
+    if (FLOORS[i].roof) return b;
+    return [b[0] - open * 0.9, b[1] - open * 0.9, b[2], b[3], b[4], b[5]];
+  }
+
   /** The outline of a part on screen, for pointing at it. */
   outline(id) {
     const [x0, y0, z0, x1, y1, z1] = this.bounds(id);
@@ -339,8 +349,8 @@ export class Scene {
 
   shaft() {
     const { ctx } = this, { x, y, w, d } = SHAFT;
-    const top = this.floorZ(7) + 0.45, focus = Math.max(...FLOORS.map((f) => this.parts.get(f.id).alpha));
-    ctx.globalAlpha = Math.max(0.2, focus);
+    const top = this.floorZ(7) + 0.45, inside = Math.max(...FLOORS.map((f) => this.parts.get(f.id).open));
+    ctx.globalAlpha = Math.min(1 - 0.78 * Math.min(1, inside), Math.max(...FLOORS.map((f) => this.parts.get(f.id).alpha)));
     const rail = `rgba(${LINE},.55)`;
     this.stroke([[x, y, 0], [x, y, top]], `rgba(${LINE},.25)`);
     // cabin

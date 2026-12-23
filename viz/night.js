@@ -16,6 +16,9 @@ export function duration(value) {
   return m < 60 ? `${m} min ${Math.round(s % 60)} s` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
+/** The same, short enough for a table column. */
+export const brief = (value) => duration(value).replace(/ min ?/, 'm ').replace(/ h /, 'h ').replace(/ s$/, 's').replace(/ 0s$/, '');
+
 export function clip(text, max) {
   const s = String(text ?? '').replace(/\s+/g, ' ').trim();
   return s.length <= max ? s : `${s.slice(0, s.lastIndexOf(' ', max - 1)).replace(/[,.:;]$/, '')}…`;
@@ -34,7 +37,7 @@ function why(d) {
   return 'failed';
 }
 
-function rejected(reason) {
+export function rejected(reason) {
   if (/^tirion failed/.test(reason)) return 'got no bug: no model finished in time';
   if (/^empty diff/.test(reason)) return 'got no bug: the models changed nothing';
   if (/duplicate/.test(reason)) return 'threw the bug away: already proved before';
@@ -191,7 +194,7 @@ export class Night {
   /** The newest full record a part produced, for the closest zoom level. */
   recordAt(id, t) {
     const types = {
-      scout: ['target_chosen'], saboteur: ['mutant_planted', 'mutant_rejected'], referee: ['mutant_survived', 'mutant_killed'], hunter: ['hunter_attempt'],
+      scout: ['target_chosen'], saboteur: ['mutant_planted'], referee: ['mutant_survived', 'mutant_killed'], hunter: ['hunter_attempt'],
       prover: ['test_proved', 'test_failed_proof'], publisher: ['pr_opened', 'gate_status'], github: ['pr_opened'], runner: ['model_attempt'],
       gemini: ['model_attempt'], nvidia: ['model_attempt'], 'ufo-bug': ['mutant_planted'], 'ufo-clean': ['test_proved', 'test_failed_proof'],
     }[id];
@@ -205,10 +208,14 @@ export class Night {
     return null;
   }
 
-  /** The newest cycle that went all the way, for the tour. */
+  /** The quickest bug that went all the way at the first try, for the tour. Bugs in a function that was already done are skipped. */
   bestCycle() {
-    const done = this.cyclesAt().filter((c) => c.outcome === 'published' || c.outcome === 'proved');
-    const quick = done.filter((c) => !this.events.some((e) => e.cycle === c.n && e.type === 'test_failed_proof'));
+    const done = this.cyclesAt().filter((c) => c.outcome === 'published' || c.outcome === 'proved'), seen = new Set();
+    const quick = done.filter((c) => {
+      const name = /`(\w+)/.exec(c.bug ?? '')?.[1] ?? c.n, repeat = seen.has(name);
+      seen.add(name);
+      return !repeat && !this.events.some((e) => e.cycle === c.n && e.type === 'test_failed_proof');
+    });
     return (quick.length ? quick : done).sort((a, b) => (a.t1 - a.t0) - (b.t1 - b.t0))[0] ?? this.cyclesAt().at(-1);
   }
 }
