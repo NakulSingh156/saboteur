@@ -14,6 +14,9 @@ Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hack
 | Target repo | [NakulSingh156/ufo](https://github.com/NakulSingh156/ufo), a fork of [unjs/ufo](https://github.com/unjs/ufo) (489 tests, about 3 s) |
 | SonarQube Cloud | [NakulSingh156_saboteur](https://sonarcloud.io/project/overview?id=NakulSingh156_saboteur) · [NakulSingh156_ufo](https://sonarcloud.io/project/overview?id=NakulSingh156_ufo) |
 | Overnight logs | [`runs/`](runs/) (one folder per night, `events.jsonl` + `morning-report.md` + proven tests) |
+| More than 6 h hands-off | [Night 2](runs/2026-12-18T21-27-38.921Z/) (7 h 28 min), [night 3](runs/2026-12-20T14-06-35.885Z/) (7 h 56 min) and [night 4](runs/2026-12-21T14-01-10.478Z/) (7 h 34 min) each ran from start to finish without a restart |
+| Pull the plug | [Try it yourself](#pull-the-plug) |
+| Demo video | [Script and notes](docs/DEMO.md) |
 
 ![Saboteur learning curve: proven blind spots over the hours of each run, and the kill rate per run](runs/learning-curve.svg)
 
@@ -45,7 +48,7 @@ flowchart LR
 
 ### Built to be left running
 
-- **Crash-safe.** After every phase (scout → sabotage → referee → hunt → prove → publish) the loop writes an atomic checkpoint. Kill the process and start it again: it logs `run_resumed` and carries on with the same mutant in the same phase. Model calls left running by a hard kill are stopped first.
+- **Crash-safe.** After every phase (scout → sabotage → referee → hunt → prove → publish) the loop writes an atomic checkpoint. Kill the process and start it again: it logs `run_resumed` and carries on with the same mutant in the same phase (or with the same file, if no bug was planted yet). Model calls left running by a hard kill are stopped first.
 - **Bounded.** It stops at `MAX_CYCLES`, `MAX_HOURS` or `MAX_RUN_USD`, after 5 errors in a row, or on Ctrl+C. Ctrl+C (SIGINT/SIGTERM) only pauses the run: it logs `run_stopped` and the next `npm run night` resumes it. `MAX_HOURS` counts from the run's original start, so restarts don't reset the clock. After 3 provider failures in a row it backs off for 5 minutes.
 - **Sandboxed.** Tirion only works in git worktrees under `state/wt`. After every agent call the real target repo is checked: a stray test file is removed and logged as `sandbox_escape`, and any other write stops the run.
 - **Model fallback.** Each agent has a chain of models. If one fails, the next one is tried. A model that is slow or out of quota is skipped for 30 minutes, or for as long as the provider asks. If our own connection drops, the same model is asked again after a minute. Every attempt is logged as `model_attempt`.
@@ -121,7 +124,9 @@ Fifth overnight run, [`runs/2026-12-22T13-32-20.309Z`](runs/2026-12-22T13-32-20.
 - In the description of [#25](https://github.com/NakulSingh156/ufo/pull/25) the model has the change backwards: the bug replaced `&&` with `||`, not the other way round. The diff and the test are correct.
 - A hard night for the models: NVIDIA failed 28 of 31 calls (one of them stopped by hand at the first restart) and took 3.6 h doing so, and 15 of 39 cycles were lost to provider failures. The first restart (after 2.6 h) put Gemini first; the second moved to the fix for connection drops ([#39](https://github.com/NakulSingh156/saboteur/pull/39)). Both Gemini models were out of free quota by 00:56 IST, and nothing more was proved in the last 1.8 h.
 
-**All runs together:** with the tests from all 26 open crew PRs, ufo's Stryker score goes from **82.20%** to **87.61%** (+5.41 points: 55 more mutants caught, and `src/encoding.ts` reaches 100%). Measured on 23 Dec with the same judge ([`judge-all-prs.json`](runs/judge-all-prs.json)).
+**All runs together:** the crew planted **113** new bugs. ufo's own 489 tests missed **49** of them, and **32** now have a proved test. 13 of the 113 were repeats, and so were 2 of the 32. The 27 replays of past ufo fixes are left out here, but they are part of the numbers per run above.
+
+With the tests from all 26 open crew PRs, ufo's Stryker score goes from **82.20%** to **87.61%** (+5.41 points: 55 more mutants caught, and `src/encoding.ts` reaches 100%). Measured on 23 Dec with the same judge ([`judge-all-prs.json`](runs/judge-all-prs.json)).
 
 Known issues are tracked in [Issues](https://github.com/NakulSingh156/saboteur/issues).
 
@@ -144,6 +149,21 @@ npm run chart          # rebuild runs/learning-curve.svg (optional: <runId>="Lab
 npm run judge <runId>  # independent Stryker score of the target, without and with that run's proved tests
 ```
 
+The default models need Tirion signed in to NVIDIA or Google. For another provider, set `SABOTEUR_MODELS` and `HUNTER_MODELS` in `.env` to a `provider:model` that your Tirion can use.
+
+No keys at hand? `npm run viz` works right after `npm install` and replays our real nights.
+
+### Pull the plug
+
+`PUBLISH` is off by default, so this pushes nothing.
+
+1. Start `npm run night`. The best moment is when it prints `mutant_survived` (about one bug in three gets that far): the Hunter is then at work for a few minutes. Any other moment works too.
+2. Crash it: close the terminal window, or run `pkill -9 -f "src/cli.ts night"` in a second one.
+3. Run `npm run status`. It shows the bug and the step it was on.
+4. Run `npm run night` again. It logs `run_resumed` and carries on at that step. Finished steps are not done again; only the step that was cut off is.
+
+### Settings
+
 Main settings (all in `.env`; see [`.env.example`](.env.example) for the full list):
 
 | Variable | Default | Meaning |
@@ -158,7 +178,7 @@ Main settings (all in `.env`; see [`.env.example`](.env.example) for the full li
 | `SONAR_TARGET_PROJECT` / `SONAR_TOKEN` | (optional) | Let the Scout aim at SonarQube issues |
 | `STATE_DIR` / `RUNS_DIR` | `./state` / `./runs` | Use absolute paths |
 
-Development:
+### Development
 
 ```bash
 npm test           # vitest with coverage (lcov for SonarQube)
@@ -179,7 +199,7 @@ The live view uses the fonts Chakra Petch and Geist Mono, both under the SIL Ope
 
 - **Tirion** (Sonar): the main builder of all the code in `src/` and `test/`, and the model runner inside the crew. Models, free tiers only: NVIDIA-hosted models (Qwen, MiniMax, Kimi) by default, with Google Gemini flash as the fallback.
 - **Omega** (Future AGI): agent runtime and supervisor.
-- **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script. One exception to "Tirion writes the code": the model cooldown in [`src/tirion.ts`](src/tirion.ts) ([#17](https://github.com/NakulSingh156/saboteur/pull/17)) was written by Claude, because on 21 Dec the NVIDIA models Tirion runs on were too degraded to use (over 10 minutes for a one-character edit). The same goes for the Prettier default for `TARGET_FORMAT_CMD` ([#23](https://github.com/NakulSingh156/saboteur/pull/23)) and the duplicate-mutant check ([#24](https://github.com/NakulSingh156/saboteur/pull/24)) on 22 Dec, when Kimi and MiniMax stalled on NVIDIA, Qwen kept sending broken tool calls, and Gemini had used its free daily quota. In the full check of the project on 22 Dec, Tirion wrote [#28](https://github.com/NakulSingh156/saboteur/pull/28), [#29](https://github.com/NakulSingh156/saboteur/pull/29), [#30](https://github.com/NakulSingh156/saboteur/pull/30) and [#31](https://github.com/NakulSingh156/saboteur/pull/31); Claude wrote the night-loop fixes ([#32](https://github.com/NakulSingh156/saboteur/pull/32)), the clean-up ([#35](https://github.com/NakulSingh156/saboteur/pull/35)), the stopping of leftover model calls ([#37](https://github.com/NakulSingh156/saboteur/pull/37)), the handling of work a model commits ([#38](https://github.com/NakulSingh156/saboteur/pull/38)) and the retry after a connection drop ([#39](https://github.com/NakulSingh156/saboteur/pull/39)), the live view with its step recording ([`viz/`](viz/), [`src/viz/`](src/viz/), [`src/trace.ts`](src/trace.ts); [#41](https://github.com/NakulSingh156/saboteur/pull/41), [#42](https://github.com/NakulSingh156/saboteur/pull/42)), and corrected and finished Tirion's drafts of [#33](https://github.com/NakulSingh156/saboteur/pull/33) and [#34](https://github.com/NakulSingh156/saboteur/pull/34).
+- **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script. One exception to "Tirion writes the code": the model cooldown in [`src/tirion.ts`](src/tirion.ts) ([#17](https://github.com/NakulSingh156/saboteur/pull/17)) was written by Claude, because on 21 Dec the NVIDIA models Tirion runs on were too degraded to use (over 10 minutes for a one-character edit). The same goes for the Prettier default for `TARGET_FORMAT_CMD` ([#23](https://github.com/NakulSingh156/saboteur/pull/23)) and the duplicate-mutant check ([#24](https://github.com/NakulSingh156/saboteur/pull/24)) on 22 Dec, when Kimi and MiniMax stalled on NVIDIA, Qwen kept sending broken tool calls, and Gemini had used its free daily quota. In the full check of the project on 22 Dec, Tirion wrote [#28](https://github.com/NakulSingh156/saboteur/pull/28), [#29](https://github.com/NakulSingh156/saboteur/pull/29), [#30](https://github.com/NakulSingh156/saboteur/pull/30) and [#31](https://github.com/NakulSingh156/saboteur/pull/31); Claude wrote the night-loop fixes ([#32](https://github.com/NakulSingh156/saboteur/pull/32)), the clean-up ([#35](https://github.com/NakulSingh156/saboteur/pull/35)), the stopping of leftover model calls ([#37](https://github.com/NakulSingh156/saboteur/pull/37)), the handling of work a model commits ([#38](https://github.com/NakulSingh156/saboteur/pull/38)) and the retry after a connection drop ([#39](https://github.com/NakulSingh156/saboteur/pull/39)), the live view with its step recording ([`viz/`](viz/), [`src/viz/`](src/viz/), [`src/trace.ts`](src/trace.ts); [#41](https://github.com/NakulSingh156/saboteur/pull/41), [#42](https://github.com/NakulSingh156/saboteur/pull/42)), and corrected and finished Tirion's drafts of [#33](https://github.com/NakulSingh156/saboteur/pull/33) and [#34](https://github.com/NakulSingh156/saboteur/pull/34). On 23 Dec Tirion wrote [#46](https://github.com/NakulSingh156/saboteur/pull/46), [#48](https://github.com/NakulSingh156/saboteur/pull/48) and the restart fix in [#49](https://github.com/NakulSingh156/saboteur/pull/49); Claude corrected the tests of #49.
 
 ## Repo layout
 
