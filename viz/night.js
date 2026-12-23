@@ -97,7 +97,8 @@ export class Night {
 
   /** The process is gone: whatever was running got cut off. */
   cutOff(at) {
-    for (const s of this.steps) if (s.t1 === null) Object.assign(s, { t1: Math.max(this.end, s.t0 + 1, at ?? 0), ok: false, note: CUT_OFF });
+    const t1 = Math.max(this.end + 1, at ?? 0);
+    for (const s of this.steps) if (s.t1 === null) Object.assign(s, { t1, ok: false, note: CUT_OFF });
   }
 
   /** When the process died: the moments where steps were cut off. */

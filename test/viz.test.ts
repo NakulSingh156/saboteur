@@ -76,7 +76,7 @@ describe('history', () => {
   });
 
   it('ends a step that a crash cut off with the last line of that process', () => {
-    const cut = { id: 'x-1', t1: T0 + 1400, ok: false, note: CUT_OFF };
+    const cut = { id: 'x-1', t1: T0 + 1401, ok: false, note: CUT_OFF };
     expect(stepsFromTrace(trace as never, false)[0]).toMatchObject(cut);
     const restarted = [...trace, { open: true, ts: new Date(T0 + 9000).toISOString(), pid: 7 }, { ...trace[1], id: 'y-1', ts: new Date(T0 + 9100).toISOString() }];
     expect(stepsFromTrace(restarted as never)).toMatchObject([cut, { id: 'x-2' }, { id: 'y-1', t1: null }]);

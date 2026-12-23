@@ -81,7 +81,7 @@ export function stepsFromTrace(records: (StepRecord | OpenRecord)[], stillRunnin
   const byId = new Map<string, VizStep>();
   let last = 0;
   const cutOff = () => {
-    for (const s of byId.values()) if (s.t1 === null) Object.assign(s, { t1: Math.max(last, s.t0 + 1), ok: false, note: CUT_OFF });
+    for (const s of byId.values()) if (s.t1 === null) Object.assign(s, { t1: last + 1, ok: false, note: CUT_OFF });
   };
   for (const r of records) {
     if ('open' in r) cutOff();
