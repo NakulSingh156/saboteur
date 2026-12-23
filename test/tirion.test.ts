@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { parseResultJson, retryAfterMs, isStall, isConnectionDrop, tirionArgs, createOmegaTirionRunner, parseModelSpec, type TirionRequest } from "../src/tirion.js";
+import { parseResultJson, retryAfterMs, isStall, isConnectionDrop, failureReason, tirionArgs, createOmegaTirionRunner, parseModelSpec, type TirionRequest } from "../src/tirion.js";
 import { SubagentSupervisor, InMemorySubagentSessionStore, LocalSandbox } from "@future-agi/omega-core";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -119,6 +119,16 @@ describe("isConnectionDrop", () => {
     expect(isConnectionDrop()).toBe(false);
     expect(isConnectionDrop("the run's time limit ended it while the provider was being retried: stream reconnect")).toBe(false);
     expect(isConnectionDrop("503 Service Unavailable")).toBe(false);
+  });
+});
+
+describe("failureReason", () => {
+  it("says in plain words why a model call failed", () => {
+    expect(failureReason(75, "Couldn't reach the provider: dns error")).toBe("connection dropped");
+    expect(failureReason(1, "RESOURCE_EXHAUSTED")).toBe("out of quota");
+    expect(failureReason(143, "interrupted by termination signal (SIGTERM)")).toBe("too slow, stopped at the time limit");
+    expect(failureReason(1, "400 Bad Request")).toBe("400 Bad Request");
+    expect(failureReason(2)).toBe("exit 2");
   });
 });
 
@@ -320,6 +330,20 @@ describe("createOmegaTirionRunner model cooldown", () => {
       expect(await runner(req(["A"]))).toMatchObject({ ok: false, error: "stopped while waiting for a model" });
       expect(started).toEqual(["A"]);
     });
+  });
+
+  it("records every model it asks as a step", async () => {
+    const spans: unknown[] = [];
+    const tracer = { span: async (to: string, what: string, work: () => Promise<never>, outcome: (r: never) => unknown) => { const r = await work(); spans.push([to, what, outcome(r)]); return r; } };
+    const { supervisor } = fakeSupervisor({ "nvidia:q/a": [stallJson], "google:b": [okJson] });
+    vi.mocked(supervisor.start).mockImplementation((async (spec: { profile: { args: string[] } }) => ({ id: spec.profile.args[spec.profile.args.indexOf("--build-base-model") + 1] })) as never);
+    vi.mocked(supervisor.wait).mockImplementation((async (id: string) => ({ result: { stdout: id === "b" ? okJson : stallJson } })) as never);
+    const runner = createOmegaTirionRunner({ bin: "tirion", supervisor, sandbox: {} as unknown as LocalSandbox, runId: "r", tracer: tracer as never });
+    expect((await runner(req(["nvidia:q/a", "google:b"]))).ok).toBe(true);
+    expect(spans).toEqual([
+      ["nvidia", "ask a", { ok: false, note: "too slow, stopped at the time limit" }],
+      ["gemini", "ask b", { ok: true }],
+    ]);
   });
 
   it("clears a model's cooldown after it succeeds", async () => {
