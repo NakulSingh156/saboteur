@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saboteur, on the night shift</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/viz/style.css">
+</head>
+<body>
+<canvas id="stage" aria-label="Drawing of the crew as a building, one agent per floor"></canvas>
+<div id="labels"></div>
+
+<header>
+  <strong>SABOTEUR</strong>
+  <nav id="levels" aria-label="Zoom level">
+    <button data-level="1">Overview</button>
+    <button data-level="2">Inside</button>
+    <button data-level="3">Records</button>
+  </nav>
+  <label class="night">Night <select id="runs"></select></label>
+  <span id="status"></span>
+</header>
+
+<aside id="left">
+  <section id="intro">
+    <p class="tag">01 / The crew</p>
+    <h1>Six agents take the night shift</h1>
+    <p>They plant small bugs in ufo, find the ones its tests miss, and write a test that catches each.</p>
+    <table id="totals"></table>
+    <ul id="key">
+      <li><i class="lit"></i>Lit windows: working now</li>
+      <li><i class="moving"></i>A request or an answer</li>
+      <li><i class="failed"></i>Something failed</li>
+      <li><i class="lot"></i>Inside it: runs on this computer</li>
+      <li><i class="bar"></i>Tall bar: led to a new test</li>
+    </ul>
+    <p id="untraced" hidden>Older recording: SonarQube, storage and the ufo copies stay dark because this night didn’t log them.</p>
+  </section>
+  <section id="part" hidden></section>
+</aside>
+
+<aside id="log" aria-label="Activity log">
+  <div class="bar"><i></i><span id="log-name"></span><time id="clock"></time></div>
+  <ol id="rows"></ol>
+  <p class="prompt"><b>$</b> <span id="prompt"></span><i></i></p>
+</aside>
+
+<footer>
+  <div class="controls">
+    <button id="play">Replay</button>
+    <div id="speeds" role="group" aria-label="Replay speed"></div>
+    <span id="now"></span>
+    <span class="keys">
+      <button data-key="e"><kbd>E</kbd>Take apart</button>
+      <button data-key="t"><kbd>T</kbd>Tour</button>
+      <button data-key="r"><kbd>R</kbd>Replay last bugs</button>
+      <button data-key="l"><kbd>L</kbd>Live</button>
+      <button data-key="?"><kbd>?</kbd>Help</button>
+    </span>
+  </div>
+  <canvas id="timeline" aria-label="Every bug of this night on a time line"></canvas>
+</footer>
+
+<div id="hover" hidden></div>
+<p id="caption" hidden></p>
+<dialog id="help">
+  <p class="tag">Keys</p>
+  <dl>
+    <dt><kbd>E</kbd></dt><dd>Take the building apart, or put it back</dd>
+    <dt><kbd>T</kbd></dt><dd>Guided tour of one real bug</dd>
+    <dt><kbd>R</kbd></dt><dd>Replay the last bugs of this night</dd>
+    <dt><kbd>Space</kbd></dt><dd>Pause or continue</dd>
+    <dt><kbd>L</kbd></dt><dd>Back to the live crew</dd>
+    <dt><kbd>1</kbd>–<kbd>6</kbd></dt><dd>Go to an agent</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Back to the whole building</dd>
+    <dt>Click</dt><dd>Go inside a part; click again for its records</dd>
+    <dt>Drag</dt><dd>Turn the building (Shift and drag to move it)</dd>
+    <dt>Wheel</dt><dd>Zoom</dd>
+  </dl>
+  <p>Fonts: Chakra Petch and Geist Mono, SIL Open Font License.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<script type="module" src="/viz/app.js"></script>
+</body>
+</html>

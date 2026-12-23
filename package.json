@@ -12,6 +12,7 @@
     "check:scaffold": "tsx scripts/check-scaffold.ts",
     "prepack": "npm run check:scaffold",
     "night": "tsx src/cli.ts night",
+    "viz": "tsx src/cli.ts viz",
     "report": "tsx src/cli.ts report",
     "judge": "tsx src/cli.ts judge",
     "status": "tsx src/cli.ts status",
