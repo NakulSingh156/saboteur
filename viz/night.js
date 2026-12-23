@@ -11,10 +11,10 @@ const file = (f) => String(f ?? '').replace(/^src\//, '');
 export function duration(value) {
   if (value < 1000) return `${Math.max(1, Math.round(value))} ms`;
   const s = value / 1000;
-  if (s < 10) return `${s.toFixed(1)} s`;
-  if (s < 60) return `${Math.round(s)} s`;
-  const m = Math.floor(s / 60);
-  return m < 60 ? `${m} min ${Math.round(s % 60)} s` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  if (s < 9.95) return `${s.toFixed(1)} s`;
+  const whole = Math.round(s), m = Math.floor(whole / 60);
+  if (whole < 60) return `${whole} s`;
+  return m < 60 ? `${m} min ${whole % 60} s` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 /** The same, short enough for a table column. */
@@ -106,6 +106,8 @@ export class Night {
 
   addEvent(event) {
     const e = { ...event, t: ms(event.ts) };
+    const known = this.events.findLast((x) => x.t === e.t && x.type === e.type && x.cycle === e.cycle);
+    if (known) return known;
     this.events.push(e);
     return e;
   }

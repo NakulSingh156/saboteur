@@ -50,6 +50,7 @@ export class RunWatcher {
   private events?: Tail;
   private steps?: Tail;
   private finished = false;
+  private started = false;
   private pid?: number;
 
   constructor(
@@ -59,18 +60,21 @@ export class RunWatcher {
   ) {}
 
   async poll(): Promise<void> {
+    // What exists at the first look is loaded by the page; a run that appears later is news.
+    const first = !this.started;
+    this.started = true;
     const names = await fs.readdir(this.runsDir).catch(() => [] as string[]);
     const newest = names.filter(isValidRunId).sort((a, b) => a.localeCompare(b)).at(-1);
     if (!newest) return;
     if (newest !== this.runId) {
-      const first = this.runId === '';
+      // The folder comes a moment before its first event.
+      if (!(await fs.stat(join(this.runsDir, newest, 'events.jsonl')).catch(() => null))) return;
       this.runId = newest;
       this.events = new Tail(join(this.runsDir, newest, 'events.jsonl'));
       this.steps = new Tail(join(this.runsDir, newest, 'steps.jsonl'));
       this.finished = false;
       this.pid = undefined;
       if (first) {
-        // The page loads what is already there; only news goes down the stream.
         await this.advance(() => {});
         this.status = this.currentStatus();
         return;
@@ -151,6 +155,7 @@ export function createVizServer({ runsDir, assetsDir, pollMs = 250 }: VizServerO
       const runId = path.slice('/viz/api/runs/'.length);
       if (!isValidRunId(runId)) return json(res, { error: 'unknown run' }, 404);
       const { summary, steps, events } = await loadRun(runsDir, runId);
+      if (events.length === 0 && steps.length === 0) return json(res, { error: 'unknown run' }, 404);
       json(res, { summary, steps, events });
     } else if (path === '/viz/api/stream') {
       await tick();

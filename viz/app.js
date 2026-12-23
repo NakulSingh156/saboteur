@@ -193,9 +193,12 @@ async function backToLive() {
   goLive();
 }
 
+/** The mode at the end of the line: live only if the night on screen is the one being recorded. */
+const restingMode = () => (night.summary.runId === player.liveRun && (player.status === 'working' || player.status === 'crashed') ? 'live' : 'still');
+
 function goLive() {
   endTour();
-  player.mode = player.status === 'working' || player.status === 'crashed' ? 'live' : 'still';
+  player.mode = restingMode();
   player.playing = false;
   seek(night.end);
 }
@@ -211,7 +214,7 @@ function tick(now) {
   if (night && player.playing) {
     const to = player.t + dt * 1000 * player.speed;
     advance(Math.min(to, player.until));
-    if (to >= player.until) { player.playing = false; if (!tour.on && player.until >= night.end) player.mode = player.status === 'working' ? 'live' : 'still'; drawText(); }
+    if (to >= player.until) { player.playing = false; if (!tour.on && player.until >= night.end) player.mode = restingMode(); drawText(); }
     busy = true;
   } else if (night && player.mode === 'live' && player.status === 'working') {
     player.t = Date.now() + player.offset;
@@ -399,17 +402,22 @@ function drawText() {
   $('prompt').textContent = state === 'crashed' ? 'npm run night  (stopped)' : state === 'finished' ? 'sleep 8h  (done)' : 'npm run night';
   $('play').textContent = player.playing ? 'Pause' : 'Replay';
   const whole = still || !cycle;
-  $('now').textContent = whole ? `${night.summary.cycles.length || night.cyclesAt().length} bugs tried, ${clockText(night.start)} to ${clockText(night.end)}` : `Bug ${cycle.n}: ${cycle.file || 'choosing a file'}, ${OUTCOMES[cycle.outcome]}`;
+  $('now').textContent = whole ? `${count(night.summary.cycles.length || night.cyclesAt().length, 'bug')} tried, ${clockText(night.start)} to ${clockText(night.end)}` : `Bug ${cycle.n}: ${cycle.file || 'choosing a file'}, ${OUTCOMES[cycle.outcome]}`;
   drawTimeline();
 }
 
 const OUTCOMES = { rejected: 'thrown away', caught: 'caught by ufo’s tests', 'gave-up': 'given up', proved: 'proved', published: 'published', running: 'in progress' };
-const facts = (rows) => el('table', {}, el('tbody', {}, ...rows.map(([k, v]) => el('tr', {}, el('td', { textContent: k }), el('td', { textContent: v })))));
+const facts = (rows) => el('table', {}, el('tbody', {}, ...rows.map(([k, v]) => el('tr', {}, el('td', { textContent: k }), el('td', {}, ...[v].flat())))));
 
 function drawTotals(n) {
   const rows = [['Bugs tried', n.cycles], ['Planted', n.planted], ['Caught by ufo’s tests', n.caught], ['Missed: blind spots', n.survived], ['New tests proved', n.proved, 'key'], ['Pull requests', n.prs, 'key']];
   $('totals').replaceChildren(el('tbody', {}, ...rows.map(([name, value, cls = '']) => el('tr', { className: cls }, el('td', { textContent: name }), el('td', { textContent: value })))));
 }
+
+const count = (n, thing) => `${n} ${thing}${n === 1 ? '' : 's'}`;
+
+/** Lets a long path wrap after a slash. */
+const breakable = (path) => path.split(/(?<=\/)/).flatMap((part, i) => (i ? [el('wbr'), part] : [part]));
 
 function drawPanel() {
   const p = PARTS.get(look.focus);
@@ -419,13 +427,14 @@ function drawPanel() {
     b.toggleAttribute('aria-current', Number(b.dataset.level) === look.level);
     b.disabled = !p && Number(b.dataset.level) > 1;
   }
-  if (!p || !night) return;
+  if (!p) return;
+  const about = [el('p', { className: 'tag', textContent: p.n ? `${String(p.n).padStart(2, '0')} / Agent` : p.outside ? 'Outside service' : 'On this computer' }), el('h2', { textContent: p.name }), el('p', { textContent: p.what })];
+  if (!night) { $('part').replaceChildren(...about, facts([['Built with', p.tech], ['Code', breakable(p.src)]])); return; }
   const t = player.mode === 'still' ? Infinity : player.t, stats = night.statsAt(p.id, t);
-  const known = [['Built with', p.tech], ['Code', p.src], ['Used', p.id === 'loop' ? `${night.totalsAt(t).cycles} bugs` : !stats.calls && !night.summary.traced ? 'not recorded' : `${stats.calls} times`]];
+  const known = [['Built with', p.tech], ['Code', breakable(p.src)], ['Used', p.id === 'loop' ? count(night.totalsAt(t).cycles, 'bug') : !stats.calls && !night.summary.traced ? 'not recorded' : count(stats.calls, 'time')]];
   if (stats.average !== null) known.push(['Usually takes', duration(stats.average)]);
   if (stats.calls) known.push(['Failed', String(stats.failed)]);
-  const parts = [el('p', { className: 'tag', textContent: p.n ? `${String(p.n).padStart(2, '0')} / Agent` : p.outside ? 'Outside service' : 'On this computer' }), el('h2', { textContent: p.name }), el('p', { textContent: p.what }),
-    facts(known)];
+  const parts = [...about, facts(known)];
   if (look.level === 3) {
     const record = night.recordAt(p.id, t);
     parts.push(el('h3', { textContent: record ? `Newest record, ${clockText(record.t)}` : 'No records' }), record ? recordView(record) : el('p', { textContent: 'This night’s log has nothing about this part.' }));
@@ -513,15 +522,18 @@ function tourStops() {
     { ms: 5000, focus: 'scout', play: span('scout'), text: `Scout picks the file most likely to hide a bug: ${c.file}.` },
     { ms: 7500, focus: 'saboteur', play: plant && [plant[0], handOver], text: `Saboteur has ${model[0] ?? 'a model'} plant one small bug: ${clip(bug, 130)}` },
     { ms: 6500, focus: 'runner', beside: ['gemini', 'nvidia'], play: plant && [handOver, plant[1]], text: 'Every model call runs under Omega. If a model hangs or runs out of quota, the next one takes over.' },
-    { ms: 5500, focus: 'referee', play: span('referee'), text: `ufo’s own 489 tests run${survived?.data.durationMs ? ` for ${duration(survived.data.durationMs)}` : ''}. They all still pass, so this is a blind spot.` },
+    { ms: 5500, focus: 'referee', play: span('referee'), text: `ufo’s own 489 tests run${survived?.data.durationMs ? ` for ${took(survived.data.durationMs)}` : ''}. They all still pass, so this is a blind spot.` },
     { ms: 6500, focus: 'hunter', play: span('hunter'), text: 'Hunter has a model write one test that catches the bug.' },
     { ms: 6500, focus: 'prover', play: span('prover'), text: 'Prover checks it: the test passes on correct code, fails with the bug, and ufo’s other tests still pass.' },
     ...(url ? [{ ms: 5500, focus: 'publisher', play: span('publisher'), text: `Publisher opens ${prName(url)} with the proof. A person decides whether to merge.` }] : []),
     { ms: 6500, focus: 'storage', text: 'Every step is saved to disk. Pull the plug, start again, and the crew carries on with the same bug.' },
-    { ms: 12000, explode: true, play: [c.t0 - 1, c.t1 + 1], text: `The same bug again, start to finish: ${duration(c.t1 - c.t0)} on the clock, with no person in between.` },
+    { ms: 12000, explode: true, play: [c.t0 - 1, c.t1 + 1], text: `The same bug again, start to finish: ${took(c.t1 - c.t0)} on the clock, with no person in between.` },
     { ms: 3500, text: 'Saboteur. Built with Tirion, run on Omega.' },
   ];
 }
+
+/** A duration that stays on one line. */
+const took = (ms) => duration(ms).replaceAll(' ', '\u00a0');
 
 function startTour() {
   if (!night) return;
@@ -566,9 +578,9 @@ function hideHover() { look.hover = null; $('hover').hidden = true; }
 
 function showHover(id, x, y) {
   const p = PARTS.get(id), card = $('hover');
-  if (look.hover !== id && night) {
-    const t = player.mode === 'still' ? Infinity : player.t, s = night.statsAt(id, t);
-    const rows = [['Built with', p.tech], ...(s.calls ? [['Used', `${s.calls} times`], ...(s.average === null ? [] : [['Usually takes', duration(s.average)]]), ['Failed', s.failed]] : []), ['Code', p.src]];
+  if (look.hover !== id) {
+    const t = player.mode === 'still' ? Infinity : player.t, s = night ? night.statsAt(id, t) : { calls: 0 };
+    const rows = [['Built with', p.tech], ...(s.calls ? [['Used', count(s.calls, 'time')], ...(s.average === null ? [] : [['Usually takes', duration(s.average)]]), ['Failed', s.failed]] : []), ['Code', breakable(p.src)]];
     card.replaceChildren(el('b', { textContent: p.name }), el('p', { textContent: p.what }), facts(rows));
   }
   look.hover = id;
@@ -649,12 +661,13 @@ function togglePlay() {
   wake();
 }
 
+const withNight = (act) => () => { if (night) act(); };
 const actions = {
-  e: () => { if (look.focus) focus(null); setExplode(explode.target !== 1); }, t: () => (tour.on ? endTour(true) : startTour()), r: () => replayLast(), l: backToLive, ' ': togglePlay,
+  e: () => { if (look.focus) focus(null); setExplode(explode.target !== 1); }, t: withNight(() => (tour.on ? endTour(true) : startTour())), r: withNight(() => replayLast()), l: withNight(backToLive), ' ': withNight(togglePlay),
   '?': () => ($('help').open ? $('help').close() : $('help').showModal()), Escape: () => { endTour(); focus(null); },
 };
 addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || !night || /^(SELECT|INPUT)$/.test(e.target.tagName)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || /^(SELECT|INPUT)$/.test(e.target.tagName)) return;
   if ($('help').open && e.key !== '?') return;
   const agent = FLOORS.find((f) => String(f.n) === e.key), act = agent ? () => focus(agent.id) : actions[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (!act) return;
@@ -662,7 +675,7 @@ addEventListener('keydown', (e) => {
   act();
 });
 for (const b of document.querySelectorAll('[data-key]')) b.addEventListener('click', () => { actions[b.dataset.key](); b.blur(); });
-$('play').addEventListener('click', () => { togglePlay(); $('play').blur(); });
+$('play').addEventListener('click', () => { actions[' '](); $('play').blur(); });
 for (const b of $('levels').children) b.addEventListener('click', () => { const n = Number(b.dataset.level); focus(n === 1 ? null : look.focus, n); });
 for (const x of [1, 10, 30, 120]) {
   const b = el('button', { textContent: `${x}×` });
@@ -703,7 +716,11 @@ function arrive() { for (const s of [...Object.values(cam), ...Object.values(mid
 addEventListener('resize', () => { layout(); wake(); });
 
 // ---------------------------------------------------------------- data
-const get = async (path) => (await fetch(`/viz/api/${path}`)).json();
+async function get(path) {
+  const res = await fetch(`/viz/api/${path}`);
+  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return res.json();
+}
 
 async function openRun(runId) {
   night = new Night(await get(`runs/${runId}`));
@@ -716,6 +733,7 @@ async function openRun(runId) {
 async function loadRuns() {
   runs = await get('runs');
   $('runs').replaceChildren(...[...runs].reverse().map((r) => el('option', { value: r.runId, textContent: `${new Date(r.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${clockText(r.startedAt)} · ${r.totals.proved} proved` })));
+  if (night) $('runs').value = night.summary.runId;
 }
 
 $('runs').addEventListener('change', async () => {
@@ -729,17 +747,20 @@ $('runs').addEventListener('change', async () => {
 
 function listen() {
   const stream = new EventSource('/viz/api/stream');
+  // One at a time: news that arrives while a night is still loading waits for it.
+  let queue = Promise.resolve();
+  const on = (type, handle) => stream.addEventListener(type, (m) => { queue = queue.then(() => handle(JSON.parse(m.data))).catch((e) => console.warn(String(e))); });
   const watching = () => night && night.summary.runId === player.liveRun;
-  stream.addEventListener('hello', async (m) => {
-    const { runId, status } = JSON.parse(m.data);
+  on('hello', async ({ runId, status }) => {
     const again = player.liveRun !== undefined;
     Object.assign(player, { liveRun: runId, status });
     const busy = status === 'working' || status === 'crashed';
-    if (again ? watching() : busy || watching()) { await openRun(runId); if (player.mode !== 'replay') goLive(); }
+    if (runId && !night) await loadRuns();
+    if (runId && (!night || (again ? watching() : busy || watching()))) { await openRun(runId); if (player.mode !== 'replay') goLive(); }
     wake();
   });
-  stream.addEventListener('status', (m) => {
-    player.status = JSON.parse(m.data).status;
+  on('status', ({ status }) => {
+    player.status = status;
     if (watching() && player.status === 'crashed') night.cutOff(Date.now() + player.offset);
     if (watching() && player.mode !== 'replay') {
       goLive();
@@ -747,24 +768,26 @@ function listen() {
     }
     wake();
   });
-  stream.addEventListener('run', async (m) => {
-    player.liveRun = JSON.parse(m.data).runId;
+  on('run', async ({ runId }) => {
+    player.liveRun = runId;
     player.status = 'working';
     await loadRuns();
     await openRun(player.liveRun);
     goLive();
+    drawPanel();
   });
-  stream.addEventListener('step', (m) => {
+  on('step', (step) => {
     if (!watching()) return;
-    const step = JSON.parse(m.data), at = step.t1 ?? step.t0;
+    const at = step.t1 ?? step.t0;
     night.addStep(step);
     player.offset = Math.max(at - Date.now(), Math.min(player.offset, 0));
     if (player.mode === 'live' || player.mode === 'still') { player.mode = 'live'; player.t = Math.max(player.t, at); if (step.t1 === null) onStart(step); else onEnd(step); }
     wake();
   });
-  stream.addEventListener('event', (m) => {
+  on('event', (event) => {
     if (!watching()) return;
-    const e = night.addEvent(JSON.parse(m.data));
+    const e = night.addEvent(event);
+    if ((e.type === 'cycle_started' || e.type === 'test_proved') && document.activeElement !== $('runs')) loadRuns();
     if (player.mode === 'live') player.t = Math.max(player.t, e.t);
     if (e.type === 'run_resumed') { send({ from: 'storage', to: 'loop' }, false); litUntil.set('storage', performance.now() + 1800); }
     wake();
@@ -774,7 +797,14 @@ function listen() {
 async function main() {
   await Promise.all(['700 17px "Chakra Petch"', '500 17px "Chakra Petch"', '400 12px "Geist Mono"', '500 12px "Geist Mono"'].map((f) => document.fonts.load(f)));
   await loadRuns();
-  if (!runs.length) { $('status').textContent = 'No nights recorded yet. Start one with npm run night.'; layout(); wake(); return; }
+  if (!runs.length) {
+    $('status').textContent = 'Waiting for the first night';
+    $('now').textContent = 'No nights recorded yet. Start one with npm run night.';
+    $('prompt').textContent = 'npm run night';
+    layout();
+    wake();
+    return listen();
+  }
   const best = [...runs].reverse().find((r) => r.totals.proved > 0) ?? runs.at(-1);
   await openRun(best.runId);
   layout();

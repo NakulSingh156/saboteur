@@ -116,7 +116,14 @@ describe('RunWatcher', () => {
     await writeRun(RUN, night.slice(0, 2), trace.slice(0, 2));
     await watcher.poll();
     expect(watcher).toMatchObject({ runId: RUN, status: 'working' });
-    expect(sent).toEqual([]);
+    expect(sent.map(([t]) => t)).toEqual(['run', 'step', 'event', 'event', 'status']);
+
+    // Opened while this run exists already: the page loads it, so nothing is sent.
+    const late: string[] = [];
+    const second = new RunWatcher(dir, (type) => late.push(type), () => true);
+    await second.poll();
+    expect([second.status, late]).toEqual(['working', []]);
+    sent.length = 0;
 
     await fs.appendFile(join(dir, RUN, 'steps.jsonl'), lines([trace[2]]) + JSON.stringify(trace[3]).slice(0, 20));
     await fs.appendFile(join(dir, RUN, 'events.jsonl'), lines([night[2]]));
@@ -168,7 +175,7 @@ describe('createVizServer', () => {
     expect(await page.text()).toBe('<h1>hi</h1>');
     expect(await (await fetch(`${base}/viz/api/runs`)).json()).toMatchObject([{ runId: RUN, totals: { prs: 1 } }]);
     expect(await (await fetch(`${base}/viz/api/runs/${RUN}`)).json()).toMatchObject({ summary: { runId: RUN }, steps: [{ to: 'scout' }, { to: 'sonar' }] });
-    for (const path of ['/viz/api/runs/nope', '/viz/..%2Fsecret.txt', '/viz/missing.js', '/other']) expect((await fetch(base + path)).status, path).toBe(404);
+    for (const path of ['/viz/api/runs/nope', '/viz/api/runs/2020-01-01T00-00-00.000Z', '/viz/..%2Fsecret.txt', '/viz/missing.js', '/other']) expect((await fetch(base + path)).status, path).toBe(404);
     expect((await fetch(`${base}/viz/%E0%A4%A`)).status).toBe(500);
   });
 
