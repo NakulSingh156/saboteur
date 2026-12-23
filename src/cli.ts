@@ -11,7 +11,8 @@ import { MemoryStore } from './memory.js';
 import { RunLog, isValidRunId, RunEvent } from './runlog.js';
 import { buildSeries, renderSvg } from './chart.js';
 import { LoopDeps } from './loop.js';
-import { createOmegaTirionRunner } from './tirion.js';
+import { createOmegaTirionRunner, type TirionRunner } from './tirion.js';
+import { Tracer, traceAgents, traceExec, traceFetch, traceSaves } from './trace.js';
 import { stopOrphans } from './orphans.js';
 import { SubagentSupervisor, FileSubagentSessionStore, LocalSandbox } from '@future-agi/omega-core';
 
@@ -122,21 +123,29 @@ export async function buildDeps(cfg: Config, stopSignal: { stopped: boolean }): 
     get lastCycle() { return runLog?.lastCycle ?? 0; },
   };
 
-  const tirion = createOmegaTirionRunner({
+  const tracer = new Tracer(clock);
+  const runModel = createOmegaTirionRunner({
     bin: cfg.tirionBin,
     supervisor,
     sandbox,
     runId: 'night',
     log: runnerLog,
+    tracer,
     shouldStop: () => stopSignal.stopped,
   });
 
+  const tirion: TirionRunner = (req) =>
+    tracer.span('runner', 'run a model under supervision', () => runModel(req), (r) => ({ ok: r.ok, note: r.ok ? r.model?.split(/[:/]/).pop() : r.error }));
+
+  const exec = traceExec(realExec, tracer, cfg.targetTestCmd);
   const rng = Math.random;
-  const checkpoints = new CheckpointStore(join(cfg.stateDir, 'checkpoint.json'));
-  const memoryStore = new MemoryStore(join(cfg.stateDir, 'memory.json'));
+  const checkpoints = traceSaves(new CheckpointStore(join(cfg.stateDir, 'checkpoint.json')), 'save the checkpoint', tracer);
+  const memoryStore = traceSaves(new MemoryStore(join(cfg.stateDir, 'memory.json')), 'save what was learned', tracer);
   const log = (runId: string) => {
-    runLog = new RunLog(cfg.runsDir, runId);
-    return runLog;
+    const opened = new RunLog(cfg.runsDir, runId);
+    runLog = opened;
+    tracer.open(opened.dir, () => opened.lastCycle);
+    return opened;
   };
   const listSrcFilesFn = async () => {
     const map = await listSrcFiles(cfg.targetRepo, cfg.targetSrcGlob);
@@ -145,9 +154,9 @@ export async function buildDeps(cfg: Config, stopSignal: { stopped: boolean }): 
 
   return {
     cfg,
-    exec: realExec,
-    git: new Git(realExec, cfg.targetRepo),
-    sonar: new Sonar({ url: cfg.sonarUrl, token: cfg.sonarToken }),
+    exec,
+    git: new Git(exec, cfg.targetRepo),
+    sonar: new Sonar({ url: cfg.sonarUrl, token: cfg.sonarToken, fetchFn: traceFetch(globalThis.fetch, tracer) }),
     tirion,
     clock,
     rng,
@@ -156,6 +165,7 @@ export async function buildDeps(cfg: Config, stopSignal: { stopped: boolean }): 
     log,
     listSrcFiles: listSrcFilesFn,
     stopSignal,
+    agents: traceAgents(tracer),
   };
 }
 

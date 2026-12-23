@@ -1,3 +1,4 @@
+import { modelPart, type Tracer } from "./trace.js";
 import { SubagentSupervisor, type Sandbox } from "@future-agi/omega-core";
 import type { RunLog } from "./runlog.js";
 
@@ -145,6 +146,14 @@ export function isConnectionDrop(error?: string): boolean {
   return /couldn't reach the provider|dns error/i.test(error ?? "");
 }
 
+/** Why a model call failed, in a few plain words. */
+export function failureReason(exitCode: number, error?: string): string {
+  if (isConnectionDrop(error)) return "connection dropped";
+  if (/quota|resource_exhausted|429/i.test(error ?? "")) return "out of quota";
+  if (exitCode === 143 || /time limit|timed out/i.test(error ?? "")) return "too slow, stopped at the time limit";
+  return error ?? `exit ${exitCode}`;
+}
+
 const DEFAULT_COOLDOWN_MS = 30 * 60 * 1000;
 const MIN_COOLDOWN_MS = 60 * 1000;
 const WAIT_SLICE_MS = 5000;
@@ -169,6 +178,8 @@ export interface TirionRunnerOpts {
   cooldownMs?: number;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** Records every model call as a step for the live view. */
+  tracer?: Tracer;
   /** True once the night is asked to stop: ends a wait and starts no further model. */
   shouldStop?: () => boolean;
 }
@@ -226,25 +237,30 @@ export function createOmegaTirionRunner(opts: TirionRunnerOpts): TirionRunner {
       if (attempts.length > 0) await req.beforeRetry?.();
 
       const start = now();
-      const rec = await opts.supervisor.start({
-        task: req.label,
-        profile: {
-          id: "tirion-" + req.label,
-          name: req.label,
-          runtime: "code-agent",
-          command: opts.bin,
-          args: tirionArgs(req, model),
+      const spec = model;
+      const callModel = async () => {
+        const rec = await opts.supervisor.start({
+          task: req.label,
+          profile: {
+            id: "tirion-" + req.label,
+            name: req.label,
+            runtime: "code-agent",
+            command: opts.bin,
+            args: tirionArgs(req, spec),
+            timeoutMs: (req.timeoutS + 60) * 1000,
+          },
+          sandbox: opts.sandbox,
+          parent: { runId: opts.runId },
+          cwd: req.cwd,
           timeoutMs: (req.timeoutS + 60) * 1000,
-        },
-        sandbox: opts.sandbox,
-        parent: { runId: opts.runId },
-        cwd: req.cwd,
-        timeoutMs: (req.timeoutS + 60) * 1000,
-      });
-
-      const done = await opts.supervisor.wait(rec.id);
-      const stdout = done.result?.stdout ?? "";
-      const parsed = parseResultJson(stdout);
+        });
+        const done = await opts.supervisor.wait(rec.id);
+        return parseResultJson(done.result?.stdout ?? "");
+      };
+      const parsed = opts.tracer
+        ? await opts.tracer.span(modelPart(spec), `ask ${spec.split(/[:/]/).pop()}`, callModel, (p) =>
+            p.ok ? { ok: true } : { ok: false, note: failureReason(p.exitCode, p.error) })
+        : await callModel();
 
       const attempt: TirionAttempt = {
         model,
