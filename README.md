@@ -15,6 +15,7 @@ Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hack
 | SonarQube Cloud | [NakulSingh156_saboteur](https://sonarcloud.io/project/overview?id=NakulSingh156_saboteur) · [NakulSingh156_ufo](https://sonarcloud.io/project/overview?id=NakulSingh156_ufo) |
 | Overnight logs | [`runs/`](runs/) (one folder per night, `events.jsonl` + `morning-report.md` + proven tests) |
 | More than 6 h hands-off | [Night 2](runs/2026-12-18T21-27-38.921Z/) (7 h 28 min), [night 3](runs/2026-12-20T14-06-35.885Z/) (7 h 56 min) and [night 4](runs/2026-12-21T14-01-10.478Z/) (7 h 34 min) each ran from start to finish without a restart |
+| Pull the plug | [Try it yourself](#pull-the-plug) |
 | Demo video | [Script and notes](docs/DEMO.md) |
 
 ![Saboteur learning curve: proven blind spots over the hours of each run, and the kill rate per run](runs/learning-curve.svg)
@@ -47,7 +48,7 @@ flowchart LR
 
 ### Built to be left running
 
-- **Crash-safe.** After every phase (scout → sabotage → referee → hunt → prove → publish) the loop writes an atomic checkpoint. Kill the process and start it again: it logs `run_resumed` and carries on with the same mutant in the same phase. Model calls left running by a hard kill are stopped first.
+- **Crash-safe.** After every phase (scout → sabotage → referee → hunt → prove → publish) the loop writes an atomic checkpoint. Kill the process and start it again: it logs `run_resumed` and carries on with the same mutant in the same phase (or with the same file, if no bug was planted yet). Model calls left running by a hard kill are stopped first.
 - **Bounded.** It stops at `MAX_CYCLES`, `MAX_HOURS` or `MAX_RUN_USD`, after 5 errors in a row, or on Ctrl+C. Ctrl+C (SIGINT/SIGTERM) only pauses the run: it logs `run_stopped` and the next `npm run night` resumes it. `MAX_HOURS` counts from the run's original start, so restarts don't reset the clock. After 3 provider failures in a row it backs off for 5 minutes.
 - **Sandboxed.** Tirion only works in git worktrees under `state/wt`. After every agent call the real target repo is checked: a stray test file is removed and logged as `sandbox_escape`, and any other write stops the run.
 - **Model fallback.** Each agent has a chain of models. If one fails, the next one is tried. A model that is slow or out of quota is skipped for 30 minutes, or for as long as the provider asks. If our own connection drops, the same model is asked again after a minute. Every attempt is logged as `model_attempt`.
@@ -148,6 +149,17 @@ npm run chart          # rebuild runs/learning-curve.svg (optional: <runId>="Lab
 npm run judge <runId>  # independent Stryker score of the target, without and with that run's proved tests
 ```
 
+### Pull the plug
+
+`PUBLISH` is off by default, so this pushes nothing.
+
+1. Start `npm run night`. The best moment is when it prints `mutant_survived` (about one bug in three gets that far): the Hunter is then at work for a few minutes. Any other moment works too.
+2. Crash it: close the terminal window, or run `pkill -9 -f "src/cli.ts night"` in a second one.
+3. Run `npm run status`. It shows the bug and the step it was on.
+4. Run `npm run night` again. It logs `run_resumed` and carries on at that step. Finished steps are not done again; only the step that was cut off is.
+
+### Settings
+
 Main settings (all in `.env`; see [`.env.example`](.env.example) for the full list):
 
 | Variable | Default | Meaning |
@@ -162,7 +174,7 @@ Main settings (all in `.env`; see [`.env.example`](.env.example) for the full li
 | `SONAR_TARGET_PROJECT` / `SONAR_TOKEN` | (optional) | Let the Scout aim at SonarQube issues |
 | `STATE_DIR` / `RUNS_DIR` | `./state` / `./runs` | Use absolute paths |
 
-Development:
+### Development
 
 ```bash
 npm test           # vitest with coverage (lcov for SonarQube)
