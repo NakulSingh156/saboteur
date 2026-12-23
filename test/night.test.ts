@@ -52,6 +52,8 @@ describe('Night', () => {
     n.addStep({ ...step('5', 'loop', 'hunter', 12, 19) });
     n.addStep(step('6', 'loop', 'prover', 19, null));
     n.addEvent(ev(40, 3, 'mutant_rejected', { reason: 'tirion failed: x' }));
+    n.addEvent(ev(26, 3, 'cycle_started')); // already loaded
+    expect(n.totalsAt(Infinity).cycles).toBe(3);
     expect(n.activeAt(19_500).map((s: { id: string }) => s.id)).toEqual(['6']);
     expect(n.end).toBe(40_000);
   });
