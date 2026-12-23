@@ -65,7 +65,7 @@ The crew is drawn as a night-shift building: one agent per floor, a lift that ca
 | Key | |
 |---|---|
 | `E` | Take the building apart, or put it back |
-| `T` | Guided tour of one real bug, about 75 seconds |
+| `T` | Guided tour of one real bug, about 70 seconds |
 | `R` | Replay the last bugs of the night at 1×, 10×, 30× or 120×. Drag the time line to jump |
 | `1`–`6`, click, wheel | Go inside an agent, then to its newest record (for the Saboteur, the bug's diff) |
 | `L` | Back to the live crew |
