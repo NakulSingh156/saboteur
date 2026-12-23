@@ -7,6 +7,7 @@ import { realExec } from './exec.js';
 import { Git } from './git.js';
 import { Sonar } from './sonar.js';
 import { CheckpointStore } from './checkpoint.js';
+import { statusText } from './status.js';
 import { MemoryStore } from './memory.js';
 import { RunLog, isValidRunId, RunEvent } from './runlog.js';
 import { buildSeries, renderSvg } from './chart.js';
@@ -261,17 +262,7 @@ export async function main(): Promise<void> {
       const cfg = loadConfig(process.env, process.cwd());
       const checkpointStore = new CheckpointStore(join(cfg.stateDir, 'checkpoint.json'));
       const checkpoint = await checkpointStore.load();
-      if (!checkpoint) {
-        console.log('no run yet');
-      } else {
-        console.log(JSON.stringify({
-          runId: checkpoint.runId,
-          cycle: checkpoint.cycle,
-          phase: checkpoint.phase,
-          spentUsd: checkpoint.spentUsd,
-          stats: checkpoint.stats,
-        }));
-      }
+      console.log(statusText(checkpoint));
       break;
     }
     case 'viz': {
