@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { runNight } from '../src/loop.js';
+import { runNight, AgentDeps } from '../src/loop.js';
 import { Config } from '../src/config.js';
 import { Exec, ExecResult } from '../src/exec.js';
 import { Git } from '../src/git.js';
 import { Sonar } from '../src/sonar.js';
 import { TirionRunner, TirionResult } from '../src/tirion.js';
-import { CheckpointStore } from '../src/checkpoint.js';
+import { Checkpoint, CheckpointStore, freshCheckpoint } from '../src/checkpoint.js';
 import { MemoryStore } from '../src/memory.js';
 import { RunLog } from '../src/runlog.js';
 import { Mutant } from '../src/agents/saboteur.js';
@@ -1147,6 +1147,84 @@ describe('test', () => {
     expect(events.some(e => e.type === 'mutant_killed')).toBe(true);
     await fs.rm(dirname(checkpointFile), { recursive: true, force: true });
     await fs.rm(deps.tempDir, { recursive: true, force: true });
+  });
+
+  describe('restart while the Saboteur is still planting', () => {
+    type SavedTarget = NonNullable<Checkpoint['current']>;
+
+    // A night that was cut off after the Scout chose, before a bug was planted.
+    async function interruptedNight(current: Pick<SavedTarget, 'file' | 'kind' | 'description' | 'commit'>, plantMutant: AgentDeps['plantMutant']) {
+      const dir = await fs.mkdtemp(join(tmpdir(), 'saboteur-cp-'));
+      const checkpoints = new CheckpointStore(join(dir, 'checkpoint.json'));
+      await checkpoints.save({
+        ...freshCheckpoint('resume-planting', new Date('2024-01-15T10:00:00Z')),
+        phase: 'sabotage',
+        current: { ...current, mutantId: '', attempts: 0 },
+      });
+      const agents = {
+        scout: vi.fn().mockResolvedValue({ file: 'src/a.ts', kind: 'synthetic' as const, reason: 'test', score: 1 }),
+        plantMutant: vi.fn(plantMutant),
+        referee: vi.fn().mockResolvedValue({ verdict: 'killed' as const, durationMs: 100, output: 'FAIL' }),
+      };
+      const deps = createFakeDeps({ agents, checkpoints, cfg: { maxCycles: 1 } });
+      await fs.mkdir(deps.tempDir, { recursive: true });
+      const cleanUp = async () => {
+        await fs.rm(dir, { recursive: true, force: true });
+        await fs.rm(deps.tempDir, { recursive: true, force: true });
+      };
+      return { agents, deps, cleanUp };
+    }
+
+    const plant: AgentDeps['plantMutant'] = async (_deps, target) => ({
+      id: 'abc123def4', file: target.file, kind: target.kind, diff: '-old\n+new', description: 'off-by-one error', costUsd: 0.01,
+    });
+
+    it('keeps the target the Scout had chosen', async () => {
+      const { agents, deps, cleanUp } = await interruptedNight({ file: 'src/b.ts', kind: 'synthetic', description: 'lines:10' }, plant);
+
+      const checkpoint = await runNight(deps);
+
+      expect(agents.scout).not.toHaveBeenCalled();
+      expect(agents.plantMutant.mock.calls[0][1]).toMatchObject({ file: 'src/b.ts', kind: 'synthetic', reason: 'lines:10' });
+      expect(checkpoint.stats).toMatchObject({ planted: 1, killed: 1 });
+      const events = await deps.log('resume-planting').readAll();
+      expect(events.some(e => e.type === 'run_resumed' && e.data.phase === 'sabotage' && e.data.file === 'src/b.ts')).toBe(true);
+      expect(events.some(e => e.type === 'target_chosen')).toBe(false);
+      await cleanUp();
+    });
+
+    it('keeps the past fix it was replaying', async () => {
+      const { agents, deps, cleanUp } = await interruptedNight({ file: 'src/b.ts', kind: 'resurrection', description: 'resurrection: fix parse', commit: 'abc123' }, plant);
+
+      await runNight(deps);
+
+      expect(agents.scout).not.toHaveBeenCalled();
+      expect(agents.plantMutant.mock.calls[0][1]).toMatchObject({ kind: 'resurrection', commit: { sha: 'abc123', subject: 'fix parse' } });
+      await cleanUp();
+    });
+
+    it('keeps the target when the night is stopped while planting', async () => {
+      const { agents, deps, cleanUp } = await interruptedNight({ file: 'src/b.ts', kind: 'synthetic', description: 'lines:10' }, async () => {
+        deps.stopSignal.stopped = true;
+        return { rejected: 'tirion failed: stopped', costUsd: 0 };
+      });
+
+      await runNight(deps);
+
+      const saved = await deps.checkpoints.load();
+      expect(saved).toMatchObject({ phase: 'sabotage', cycle: 1, current: { file: 'src/b.ts' } });
+      const events = await deps.log('resume-planting').readAll();
+      expect(events.some(e => e.type === 'run_stopped')).toBe(true);
+      expect(events.some(e => e.type === 'mutant_rejected')).toBe(false);
+
+      // The next start asks for the same file again.
+      deps.stopSignal.stopped = false;
+      agents.plantMutant.mockImplementation(plant);
+      await runNight(deps);
+      expect(agents.scout).not.toHaveBeenCalled();
+      expect(agents.plantMutant.mock.calls[1][1]).toMatchObject({ file: 'src/b.ts' });
+      await cleanUp();
+    });
   });
 
   it('resume from referee phase re-runs referee', async () => {
