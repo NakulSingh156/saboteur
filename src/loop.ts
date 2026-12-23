@@ -75,6 +75,23 @@ async function applyMutantDiff(git: Git, worktree: string, diff: string): Promis
   }
 }
 
+function savedTarget(cp: Checkpoint): Target | undefined {
+  if (cp.phase !== 'sabotage' || !cp.current || cp.current.diff) return undefined;
+  const target: Target = {
+    file: cp.current.file,
+    kind: cp.current.kind,
+    reason: cp.current.description || '',
+    score: 0
+  };
+  if (cp.current.commit) {
+    target.commit = {
+      sha: cp.current.commit,
+      subject: cp.current.description?.startsWith('resurrection: ') ? cp.current.description.slice(14) : (cp.current.description || '')
+    };
+  }
+  return target;
+}
+
 export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
   const { cfg, exec, git, sonar, tirion, clock, rng, checkpoints, memoryStore, listSrcFiles, stopSignal, agents = {} } = deps;
 
@@ -463,31 +480,38 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
         }
       }
 
-      checkpoint.phase = 'scout';
-      await checkpoints.save(checkpoint);
+      // The Scout had finished before the crash: keep its target instead of asking again.
+      const saved = savedTarget(checkpoint);
+      let target: Target;
+      if (saved) {
+        target = saved;
+        await runLog.append(cycleNum, 'run_resumed', { phase: 'sabotage', file: target.file });
+      } else {
+        checkpoint.phase = 'scout';
+        await checkpoints.save(checkpoint);
+        target = await (agents.scout ?? (await import('./agents/scout.js')).scout)({
+          git, sonar, cfg, memory, listSrcFiles, rng, cycle: cycleNum, usedCommits
+        });
+        if (target.commit?.sha && !memory.usedCommits?.includes(target.commit.sha)) {
+          memory = {
+            ...memory,
+            usedCommits: [...(memory.usedCommits ?? []), target.commit.sha]
+          };
+          await memoryStore.save(memory);
+        }
+        await runLog.append(cycleNum, 'target_chosen', { file: target.file, kind: target.kind, reason: target.reason });
 
-      const target = await (agents.scout ?? (await import('./agents/scout.js')).scout)({
-        git, sonar, cfg, memory, listSrcFiles, rng, cycle: cycleNum, usedCommits
-      });
-      if (target.commit?.sha && !memory.usedCommits?.includes(target.commit.sha)) {
-        memory = {
-          ...memory,
-          usedCommits: [...(memory.usedCommits ?? []), target.commit.sha]
+        checkpoint.phase = 'sabotage';
+        checkpoint.current = {
+          mutantId: '',
+          file: target.file,
+          kind: target.kind,
+          description: target.reason,
+          attempts: 0,
+          commit: target.commit?.sha
         };
-        await memoryStore.save(memory);
+        await checkpoints.save(checkpoint);
       }
-      await runLog.append(cycleNum, 'target_chosen', { file: target.file, kind: target.kind, reason: target.reason });
-
-      checkpoint.phase = 'sabotage';
-      checkpoint.current = {
-        mutantId: '',
-        file: target.file,
-        kind: target.kind,
-        description: target.reason,
-        attempts: 0,
-        commit: target.commit?.sha
-      };
-      await checkpoints.save(checkpoint);
 
       const mutantResult = await (agents.plantMutant ?? (await import('./agents/saboteur.js')).plantMutant)({
         tirion, git, cfg, worktree: mutantWt
@@ -500,6 +524,12 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
       }
 
       if ('rejected' in mutantResult) {
+        // Stopped while planting: keep the target in the checkpoint so the next run resumes it.
+        if (stopSignal.stopped) {
+          await checkpoints.save(checkpoint);
+          continue;
+        }
+
         await runLog.append(cycleNum, 'mutant_rejected', { reason: mutantResult.rejected, costUsd: mutantResult.costUsd, spentUsd: ledger.spent });
         
         // Track consecutive Tirion failures for backoff
@@ -532,9 +562,9 @@ export async function runNight(deps: LoopDeps): Promise<Checkpoint> {
       consecutiveTirionFailures = 0;
 
       const mutant = mutantResult;
-      checkpoint.current.mutantId = mutant.id;
-      checkpoint.current.diff = mutant.diff;
-      checkpoint.current.description = mutant.description;
+      checkpoint.current!.mutantId = mutant.id;
+      checkpoint.current!.diff = mutant.diff;
+      checkpoint.current!.description = mutant.description;
       checkpoint.stats.planted++;
       await runLog.append(cycleNum, 'mutant_planted', { mutantId: mutant.id, file: mutant.file, description: mutant.description, costUsd: mutant.costUsd, spentUsd: ledger.spent, diff: mutant.diff });
       await checkpoints.save(checkpoint);
