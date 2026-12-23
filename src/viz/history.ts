@@ -161,7 +161,7 @@ export function publicEvent(e: RunEvent): RunEvent {
   const data: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(e.data)) {
     if (!PUBLIC_FIELDS.has(k)) continue;
-    data[k] = typeof v === 'string' && k !== 'diff' ? cleanNote(v) : v;
+    data[k] = typeof v === 'string' && k !== 'diff' ? cleanNote(v, 600) : v;
   }
   return { ts: e.ts, runId: e.runId, cycle: e.cycle, type: e.type, data };
 }

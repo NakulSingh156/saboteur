@@ -27,8 +27,9 @@ const HOME_DIR = /\/(?:home|Users)\/[^/\s"']+/g;
 const ANSI = /\u001b\[[0-9;]*m/g;
 
 /** One short line without colour codes or the user's home folder. */
-export function cleanNote(note: string): string {
-  return note.replace(ANSI, '').replace(HOME_DIR, '~').replace(/\s+/g, ' ').trim().slice(0, 140);
+export function cleanNote(note: string, max = 140): string {
+  const line = note.replace(ANSI, '').replace(HOME_DIR, '~').replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
 /**
