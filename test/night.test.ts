@@ -70,7 +70,7 @@ describe('plain English', () => {
   });
 
   it('writes times and shortened text the way people do', () => {
-    expect([duration(0), duration(850), duration(1670), duration(64_700), duration(7_560_000)]).toEqual(['1 ms', '850 ms', '1.7 s', '1 min 5 s', '2 h 6 min']);
+    expect([duration(0), duration(850), duration(1670), duration(64_700), duration(119_700), duration(59_800), duration(7_560_000)]).toEqual(['1 ms', '850 ms', '1.7 s', '1 min 5 s', '2 min 0 s', '1 min 0 s', '2 h 6 min']);
     expect([brief(1670), brief(64_700), brief(1_500_000)]).toEqual(['1.7s', '1m 5s', '25m']);
     expect(clip('one two, three four', 12)).toBe('one two…');
     expect(prName('nope')).toBe('a pull request');

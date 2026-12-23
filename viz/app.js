@@ -193,9 +193,12 @@ async function backToLive() {
   goLive();
 }
 
+/** The mode at the end of the line: live only if the night on screen is the one being recorded. */
+const restingMode = () => (night.summary.runId === player.liveRun && (player.status === 'working' || player.status === 'crashed') ? 'live' : 'still');
+
 function goLive() {
   endTour();
-  player.mode = player.status === 'working' || player.status === 'crashed' ? 'live' : 'still';
+  player.mode = restingMode();
   player.playing = false;
   seek(night.end);
 }
@@ -211,7 +214,7 @@ function tick(now) {
   if (night && player.playing) {
     const to = player.t + dt * 1000 * player.speed;
     advance(Math.min(to, player.until));
-    if (to >= player.until) { player.playing = false; if (!tour.on && player.until >= night.end) player.mode = player.status === 'working' ? 'live' : 'still'; drawText(); }
+    if (to >= player.until) { player.playing = false; if (!tour.on && player.until >= night.end) player.mode = restingMode(); drawText(); }
     busy = true;
   } else if (night && player.mode === 'live' && player.status === 'working') {
     player.t = Date.now() + player.offset;
@@ -513,15 +516,18 @@ function tourStops() {
     { ms: 5000, focus: 'scout', play: span('scout'), text: `Scout picks the file most likely to hide a bug: ${c.file}.` },
     { ms: 7500, focus: 'saboteur', play: plant && [plant[0], handOver], text: `Saboteur has ${model[0] ?? 'a model'} plant one small bug: ${clip(bug, 130)}` },
     { ms: 6500, focus: 'runner', beside: ['gemini', 'nvidia'], play: plant && [handOver, plant[1]], text: 'Every model call runs under Omega. If a model hangs or runs out of quota, the next one takes over.' },
-    { ms: 5500, focus: 'referee', play: span('referee'), text: `ufo’s own 489 tests run${survived?.data.durationMs ? ` for ${duration(survived.data.durationMs)}` : ''}. They all still pass, so this is a blind spot.` },
+    { ms: 5500, focus: 'referee', play: span('referee'), text: `ufo’s own 489 tests run${survived?.data.durationMs ? ` for ${took(survived.data.durationMs)}` : ''}. They all still pass, so this is a blind spot.` },
     { ms: 6500, focus: 'hunter', play: span('hunter'), text: 'Hunter has a model write one test that catches the bug.' },
     { ms: 6500, focus: 'prover', play: span('prover'), text: 'Prover checks it: the test passes on correct code, fails with the bug, and ufo’s other tests still pass.' },
     ...(url ? [{ ms: 5500, focus: 'publisher', play: span('publisher'), text: `Publisher opens ${prName(url)} with the proof. A person decides whether to merge.` }] : []),
     { ms: 6500, focus: 'storage', text: 'Every step is saved to disk. Pull the plug, start again, and the crew carries on with the same bug.' },
-    { ms: 12000, explode: true, play: [c.t0 - 1, c.t1 + 1], text: `The same bug again, start to finish: ${duration(c.t1 - c.t0)} on the clock, with no person in between.` },
+    { ms: 12000, explode: true, play: [c.t0 - 1, c.t1 + 1], text: `The same bug again, start to finish: ${took(c.t1 - c.t0)} on the clock, with no person in between.` },
     { ms: 3500, text: 'Saboteur. Built with Tirion, run on Omega.' },
   ];
 }
+
+/** A duration that stays on one line. */
+const took = (ms) => duration(ms).replaceAll(' ', '\u00a0');
 
 function startTour() {
   if (!night) return;
