@@ -148,7 +148,7 @@ function onEnd(step) {
   if (!PARTS.has(step.to)) return;
   if (!(step.from === 'loop' && step.to !== 'storage')) send(step, true);
   litUntil.set(step.to, performance.now() + (step.from === 'loop' ? 250 : 600));
-  if (step.ok === false) fails.set(step.to, performance.now());
+  if (step.ok === false) fails.set(step.to, { at: performance.now(), note: step.note ? noteText(step.note) : 'failed' });
 }
 
 /** Moves time forward and fires every step that starts or ends on the way. */
@@ -186,6 +186,11 @@ function replayLast(count = 5) {
   endTour();
   const cycles = night.cyclesAt();
   if (cycles.length) play(cycles[Math.max(0, cycles.length - count)].t0 - 1);
+}
+
+async function backToLive() {
+  if (player.liveRun && night.summary.runId !== player.liveRun) { await openRun(player.liveRun); drawPanel(); }
+  goLive();
 }
 
 function goLive() {
@@ -226,7 +231,7 @@ function tick(now) {
   Object.assign(scene.view, { x: cam.x.value, y: cam.y.value, zoom: Math.exp(cam.zoom.value), yaw: cam.yaw.value, tilt: cam.tilt.value });
   scene.explode = Math.max(0, explode.value);
   for (const [id, s] of partSprings) {
-    const failed = fails.has(id) ? 1 - (now - fails.get(id)) / 1800 : 0;
+    const failed = fails.has(id) ? 1 - (now - fails.get(id).at) / 2600 : 0;
     if (failed <= 0) fails.delete(id);
     Object.assign(scene.parts.get(id), { lit: clamp(s.lit.value), alpha: clamp(s.alpha.value), open: Math.max(0, s.open.value), hover: clamp(s.hover.value), fail: Math.max(0, failed) });
     busy = failed > 0 || busy;
@@ -303,7 +308,10 @@ function placeLabels(active) {
     const apart = explode.value > 0.5 && innerWidth >= 1600;
     note.textContent = now ? (f.roof ? `bug ${now.cycle} of this night` : now.what) : apart ? f.inner.map((t) => t.name.toLowerCase()).join(', ').replaceAll('ufo’s 489', 'ufo’s') : f.short;
     node.classList.toggle('busy', Boolean(now));
-    node.classList.toggle('bad', fails.has(f.id));
+    const stopped = f.roof && player.mode === 'live' && player.status === 'crashed';
+    if (stopped) note.textContent = 'process stopped';
+    if (fails.has(f.id) && !stopped) note.textContent = fails.get(f.id).note;
+    node.classList.toggle('bad', stopped || fails.has(f.id));
   }
   for (const b of BLOCKS) {
     const { node, note } = labels.get(b.id), [x0, y0, , x1, y1, z1] = scene.bounds(b.id);
@@ -311,8 +319,9 @@ function placeLabels(active) {
     const [x, y] = b.label === 'above' ? scene.project((x0 + x1) / 2, (y0 + y1) / 2, z1 + 0.6) : scene.project(x1, y1, 0);
     place(node, x, b.label === 'above' ? y - node.offsetHeight - 6 : y + 8, alpha, -50);
     const now = steps.filter((s) => s.to === b.id).at(-1);
-    note.textContent = now ? now.what : explode.value > 0.5 || innerWidth < 1600 ? '' : b.short;
+    note.textContent = now ? (/^ask /.test(now.what) ? `${now.what}, ${brief(Math.max(1000, player.t - now.t0))}` : now.what) : explode.value > 0.5 || innerWidth < 1600 ? '' : b.short;
     node.classList.toggle('busy', Boolean(now));
+    if (fails.has(b.id)) note.textContent = fails.get(b.id).note;
     node.classList.toggle('bad', fails.has(b.id));
   }
   for (const p of PARTS.values()) placeInner(p, look.focus === p.id ? away : 0);
@@ -377,7 +386,7 @@ function drawText() {
     drawTotals(night.totalsAt(still ? Infinity : t));
     if (look.focus) drawPanel();
   }
-  const cycle = night.cyclesAt(t).at(-1), names = { rejected: 'thrown away', caught: 'caught by ufo’s tests', 'gave-up': 'given up', proved: 'proved', published: 'published', running: 'in progress' };
+  const cycle = night.cyclesAt(t).at(-1);
   const state = player.mode === 'live' ? player.status : player.mode === 'replay' ? 'replay' : 'finished';
   const texts = {
     working: 'Working now', crashed: 'Process stopped', finished: `Finished at ${clockText(night.end)}`,
@@ -390,9 +399,12 @@ function drawText() {
   $('prompt').textContent = state === 'crashed' ? 'npm run night  (stopped)' : state === 'finished' ? 'sleep 8h  (done)' : 'npm run night';
   $('play').textContent = player.playing ? 'Pause' : 'Replay';
   const whole = still || !cycle;
-  $('now').textContent = whole ? `${night.summary.cycles.length || night.cyclesAt().length} bugs tried, ${clockText(night.start)} to ${clockText(night.end)}` : `Bug ${cycle.n}: ${cycle.file || 'choosing a file'}, ${names[cycle.outcome]}`;
+  $('now').textContent = whole ? `${night.summary.cycles.length || night.cyclesAt().length} bugs tried, ${clockText(night.start)} to ${clockText(night.end)}` : `Bug ${cycle.n}: ${cycle.file || 'choosing a file'}, ${OUTCOMES[cycle.outcome]}`;
   drawTimeline();
 }
+
+const OUTCOMES = { rejected: 'thrown away', caught: 'caught by ufo’s tests', 'gave-up': 'given up', proved: 'proved', published: 'published', running: 'in progress' };
+const facts = (rows) => el('table', {}, el('tbody', {}, ...rows.map(([k, v]) => el('tr', {}, el('td', { textContent: k }), el('td', { textContent: v })))));
 
 function drawTotals(n) {
   const rows = [['Bugs tried', n.cycles], ['Planted', n.planted], ['Caught by ufo’s tests', n.caught], ['Missed: blind spots', n.survived], ['New tests proved', n.proved, 'key'], ['Pull requests', n.prs, 'key']];
@@ -409,11 +421,11 @@ function drawPanel() {
   }
   if (!p || !night) return;
   const t = player.mode === 'still' ? Infinity : player.t, stats = night.statsAt(p.id, t);
-  const facts = [['Built with', p.tech], ['Code', p.src], ['Used', p.id === 'loop' ? `${night.totalsAt(t).cycles} bugs` : !stats.calls && !night.summary.traced ? 'not recorded' : `${stats.calls} times`]];
-  if (stats.average !== null) facts.push(['Usually takes', duration(stats.average)]);
-  if (stats.calls) facts.push(['Failed', String(stats.failed)]);
+  const known = [['Built with', p.tech], ['Code', p.src], ['Used', p.id === 'loop' ? `${night.totalsAt(t).cycles} bugs` : !stats.calls && !night.summary.traced ? 'not recorded' : `${stats.calls} times`]];
+  if (stats.average !== null) known.push(['Usually takes', duration(stats.average)]);
+  if (stats.calls) known.push(['Failed', String(stats.failed)]);
   const parts = [el('p', { className: 'tag', textContent: p.n ? `${String(p.n).padStart(2, '0')} / Agent` : p.outside ? 'Outside service' : 'On this computer' }), el('h2', { textContent: p.name }), el('p', { textContent: p.what }),
-    el('table', {}, el('tbody', {}, ...facts.map(([k, v]) => el('tr', {}, el('td', { textContent: k }), el('td', { textContent: v })))))];
+    facts(known)];
   if (look.level === 3) {
     const record = night.recordAt(p.id, t);
     parts.push(el('h3', { textContent: record ? `Newest record, ${clockText(record.t)}` : 'No records' }), record ? recordView(record) : el('p', { textContent: 'This night’s log has nothing about this part.' }));
@@ -448,7 +460,8 @@ function recordView(e) {
 // ---------------------------------------------------------------- time line
 const OUTCOME = { published: [COLOR.cyan, 1], proved: [COLOR.cyan, 1], caught: ['#6f688f', 0.62], rejected: ['#3a3452', 0.32], 'gave-up': [COLOR.pink, 0.62], running: [COLOR.yellow, 0.62] };
 const line = { x0: 24, x1: 0 };
-const timeX = (t) => line.x0 + ((t - night.start) / Math.max(1, night.end - night.start)) * (line.x1 - line.x0);
+const lineEnd = () => (player.mode === 'live' && player.status === 'working' ? Math.max(night.end, player.t) : night.end);
+const timeX = (t) => line.x0 + ((t - night.start) / Math.max(1, lineEnd() - night.start)) * (line.x1 - line.x0);
 
 function drawTimeline() {
   const c = $('timeline'), w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1;
@@ -460,9 +473,9 @@ function drawTimeline() {
   const base = 40, tall = 30, cycles = night.cyclesAt();
   g.font = '400 12px "Geist Mono"';
   g.textBaseline = 'top';
-  const span = night.end - night.start, every = [1, 2, 5, 10, 15, 30, 60, 120].find((m) => (span / 60000 / m) * 70 < w) ?? 240;
+  const span = lineEnd() - night.start, every = [1, 2, 5, 10, 15, 30, 60, 120].find((m) => (span / 60000 / m) * 70 < w) ?? 240;
   const first = Math.ceil(night.start / 60000 / every) * every * 60000;
-  for (let t = first; t <= night.end; t += every * 60000) {
+  for (let t = first; t <= lineEnd(); t += every * 60000) {
     const x = timeX(t);
     g.fillStyle = 'rgba(255,255,255,.14)';
     g.fillRect(Math.round(x), base, 1, 6);
@@ -472,7 +485,7 @@ function drawTimeline() {
   g.fillRect(line.x0, base, line.x1 - line.x0, 1);
   const at = player.mode === 'still' ? Infinity : player.t;
   cycles.forEach((k, i) => {
-    const x = timeX(k.t0), end = timeX(cycles[i + 1]?.t0 ?? Math.max(k.t1, k.t0 + 1000)), [color, size] = OUTCOME[k.outcome];
+    const x = timeX(k.t0), end = timeX(cycles[i + 1]?.t0 ?? (k.outcome === 'running' ? lineEnd() : Math.max(k.t1, k.t0 + 1000))), [color, size] = OUTCOME[k.outcome];
     g.globalAlpha = k.t0 > at ? 0.35 : 1;
     g.fillStyle = color;
     g.fillRect(x, base - tall * size, Math.max(1.5, end - x - 1.5), tall * size);
@@ -556,7 +569,7 @@ function showHover(id, x, y) {
   if (look.hover !== id && night) {
     const t = player.mode === 'still' ? Infinity : player.t, s = night.statsAt(id, t);
     const rows = [['Built with', p.tech], ...(s.calls ? [['Used', `${s.calls} times`], ...(s.average === null ? [] : [['Usually takes', duration(s.average)]]), ['Failed', s.failed]] : []), ['Code', p.src]];
-    card.replaceChildren(el('b', { textContent: p.name }), el('p', { textContent: p.what }), el('table', {}, el('tbody', {}, ...rows.map(([k, v]) => el('tr', {}, el('td', { textContent: k }), el('td', { textContent: v }))))));
+    card.replaceChildren(el('b', { textContent: p.name }), el('p', { textContent: p.what }), facts(rows));
   }
   look.hover = id;
   card.hidden = false;
@@ -637,7 +650,7 @@ function togglePlay() {
 }
 
 const actions = {
-  e: () => { if (look.focus) focus(null); setExplode(explode.target !== 1); }, t: () => (tour.on ? endTour(true) : startTour()), r: () => replayLast(), l: goLive, ' ': togglePlay,
+  e: () => { if (look.focus) focus(null); setExplode(explode.target !== 1); }, t: () => (tour.on ? endTour(true) : startTour()), r: () => replayLast(), l: backToLive, ' ': togglePlay,
   '?': () => ($('help').open ? $('help').close() : $('help').showModal()), Escape: () => { endTour(); focus(null); },
 };
 addEventListener('keydown', (e) => {
@@ -659,13 +672,26 @@ for (const x of [1, 10, 30, 120]) {
 }
 const scrub = (e) => {
   endTour();
+  const from = night.start + ((e.clientX - line.x0) / (line.x1 - line.x0)) * (lineEnd() - night.start);
   player.mode = 'replay';
   player.playing = false;
   player.until = night.end;
-  seek(night.start + ((e.clientX - line.x0) / (line.x1 - line.x0)) * (night.end - night.start));
+  seek(from);
 };
 $('timeline').addEventListener('pointerdown', (e) => { $('timeline').setPointerCapture(e.pointerId); scrub(e); });
-$('timeline').addEventListener('pointermove', (e) => { if (e.buttons) scrub(e); });
+$('timeline').addEventListener('pointermove', (e) => {
+  if (e.buttons) { hideHover(); scrub(e); return; }
+  if (!night) return;
+  const cycles = night.cyclesAt(), i = cycles.findLastIndex((c) => timeX(c.t0) <= e.clientX), c = cycles[i], card = $('hover');
+  if (!c) { card.hidden = true; return; }
+  const rows = [['File', c.file || 'not chosen yet'], ['Result', OUTCOMES[c.outcome]], ['Took', duration((cycles[i + 1]?.t0 ?? c.t1) - c.t0)], ...(c.url ? [['Opened', prName(c.url)]] : [])];
+  look.hover = null;
+  card.replaceChildren(el('b', { textContent: `Bug ${c.n}, ${clockText(c.t0)}` }), ...(c.bug ? [el('p', { textContent: clip(c.bug, 150) })] : []), facts(rows));
+  card.hidden = false;
+  card.style.left = `${Math.max(12, Math.min(innerWidth - card.offsetWidth - 12, e.clientX - card.offsetWidth / 2))}px`;
+  card.style.top = `${innerHeight - css('--bottom') - card.offsetHeight + 30}px`;
+});
+$('timeline').addEventListener('pointerleave', hideHover);
 
 function layout() {
   scene.resize(innerWidth, innerHeight, devicePixelRatio || 1);
@@ -708,13 +734,17 @@ function listen() {
     const { runId, status } = JSON.parse(m.data);
     const again = player.liveRun !== undefined;
     Object.assign(player, { liveRun: runId, status });
-    if (again && watching()) { await openRun(runId); if (player.mode !== 'replay') goLive(); }
-    else if (watching()) goLive();
+    const busy = status === 'working' || status === 'crashed';
+    if (again ? watching() : busy || watching()) { await openRun(runId); if (player.mode !== 'replay') goLive(); }
     wake();
   });
   stream.addEventListener('status', (m) => {
     player.status = JSON.parse(m.data).status;
-    if (watching() && player.mode !== 'replay') goLive();
+    if (watching() && player.status === 'crashed') night.cutOff(Date.now() + player.offset);
+    if (watching() && player.mode !== 'replay') {
+      goLive();
+      if (player.status === 'crashed') for (const id of new Set(['loop', ...night.steps.filter((s) => s.t1 === night.end).map((s) => s.to)])) if (PARTS.has(id)) fails.set(id, { at: performance.now(), note: 'cut off' });
+    }
     wake();
   });
   stream.addEventListener('run', async (m) => {
@@ -736,7 +766,7 @@ function listen() {
     if (!watching()) return;
     const e = night.addEvent(JSON.parse(m.data));
     if (player.mode === 'live') player.t = Math.max(player.t, e.t);
-    if (e.type === 'run_resumed') send({ from: 'storage', to: 'loop' }, false);
+    if (e.type === 'run_resumed') { send({ from: 'storage', to: 'loop' }, false); litUntil.set('storage', performance.now() + 1800); }
     wake();
   });
 }

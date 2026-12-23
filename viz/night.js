@@ -1,6 +1,7 @@
 // What happened, and when. Pure functions of the recorded steps and events, so
 // live, replay and scrubbing all show the same thing for the same moment.
 
+const CUT_OFF = 'cut off when the process stopped';
 export const FLOOR_INDEX = { storage: 0, publisher: 1, prover: 2, hunter: 3, referee: 4, saboteur: 5, scout: 6, loop: 7 };
 
 const ms = (ts) => new Date(ts).getTime();
@@ -94,6 +95,14 @@ export class Night {
     return step;
   }
 
+  /** The process is gone: whatever was running got cut off. */
+  cutOff(at) {
+    for (const s of this.steps) if (s.t1 === null) Object.assign(s, { t1: Math.max(this.end, s.t0 + 1, at ?? 0), ok: false, note: CUT_OFF });
+  }
+
+  /** When the process died: the moments where steps were cut off. */
+  get stops() { return [...new Set(this.steps.filter((s) => s.note === CUT_OFF).map((s) => s.t1))]; }
+
   addEvent(event) {
     const e = { ...event, t: ms(event.ts) };
     this.events.push(e);
@@ -101,7 +110,7 @@ export class Night {
   }
 
   get start() { return this.events[0]?.t ?? this.steps[0]?.t0 ?? 0; }
-  get end() { return Math.max(this.events.at(-1)?.t ?? 0, this.steps.at(-1)?.t1 ?? this.steps.at(-1)?.t0 ?? 0); }
+  get end() { return Math.max(this.events.at(-1)?.t ?? 0, ...this.steps.slice(-6).map((s) => s.t1 ?? s.t0)); }
 
   /** Steps running at a moment. A step without an end was cut off, so it ends with the run's last record. */
   activeAt(t) { return this.steps.filter((s) => s.t0 <= t && (s.t1 ?? Infinity) > t); }
@@ -125,7 +134,8 @@ export class Night {
       const line = tell(e);
       if (line) rows.push({ ...line, t: e.t, cycle: e.cycle });
     }
-    return rows.reverse();
+    for (const at of this.stops) if (at <= t && at >= (rows.at(-1)?.t ?? 0)) rows.push({ who: 'loop', text: 'the process stopped', tone: 'bad', t: at });
+    return rows.sort((a, b) => a.t - b.t);
   }
 
   /** The floor the lift stands at: where the loop last sent the bug. */
