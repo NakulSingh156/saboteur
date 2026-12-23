@@ -1,4 +1,4 @@
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promises as fs } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import process from 'node:process';
@@ -17,7 +17,7 @@ import { stopOrphans } from './orphans.js';
 import { SubagentSupervisor, FileSubagentSessionStore, LocalSandbox } from '@future-agi/omega-core';
 
 export interface ParsedCommand {
-  cmd: 'night' | 'report' | 'status' | 'chart' | 'judge';
+  cmd: 'night' | 'report' | 'status' | 'chart' | 'judge' | 'viz';
   runId?: string;
   runIds?: string[];
   labelOverrides?: Map<string, string>;
@@ -25,7 +25,7 @@ export interface ParsedCommand {
 
 export function parseCommand(argv: string[]): ParsedCommand {
   if (argv.length === 0) {
-    throw new Error('No command provided. Usage: night | report [runId] | status | chart [runId...] [runId=label...] | judge [runId]');
+    throw new Error('No command provided. Usage: night | viz | report [runId] | status | chart [runId...] [runId=label...] | judge [runId]');
   }
 
   const cmd = argv[0];
@@ -50,6 +50,8 @@ export function parseCommand(argv: string[]): ParsedCommand {
         throw new Error('status command does not accept arguments');
       }
       return { cmd: 'status' };
+    case 'viz':
+      return { cmd: 'viz' };
     case 'chart': {
       const args = argv.slice(1);
       const runIds: string[] = [];
@@ -68,7 +70,7 @@ export function parseCommand(argv: string[]): ParsedCommand {
       return { cmd: 'chart', runIds, labelOverrides };
     }
     default:
-      throw new Error(`Unknown command: ${cmd}. Usage: night | report [runId] | status | chart [runId...] [runId=label...] | judge [runId]`);
+      throw new Error(`Unknown command: ${cmd}. Usage: night | viz | report [runId] | status | chart [runId...] [runId=label...] | judge [runId]`);
   }
 }
 
@@ -270,6 +272,18 @@ export async function main(): Promise<void> {
           stats: checkpoint.stats,
         }));
       }
+      break;
+    }
+    case 'viz': {
+      // Needs no .env: it only reads the runs folder.
+      const { createVizServer } = await import('./viz/server.js');
+      const port = Number(process.env['VIZ_PORT'] ?? 4173);
+      const server = createVizServer({
+        runsDir: resolve(process.cwd(), process.env['RUNS_DIR'] ?? 'runs'),
+        assetsDir: fileURLToPath(new URL('../viz', import.meta.url)),
+      });
+      server.listen(port, '127.0.0.1', () => console.log(`Live view: http://localhost:${port}/viz`));
+      process.once('SIGINT', () => process.exit(0));
       break;
     }
     case 'chart': {
