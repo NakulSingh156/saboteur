@@ -123,7 +123,9 @@ Fifth overnight run, [`runs/2026-12-22T13-32-20.309Z`](runs/2026-12-22T13-32-20.
 - In the description of [#25](https://github.com/NakulSingh156/ufo/pull/25) the model has the change backwards: the bug replaced `&&` with `||`, not the other way round. The diff and the test are correct.
 - A hard night for the models: NVIDIA failed 28 of 31 calls (one of them stopped by hand at the first restart) and took 3.6 h doing so, and 15 of 39 cycles were lost to provider failures. The first restart (after 2.6 h) put Gemini first; the second moved to the fix for connection drops ([#39](https://github.com/NakulSingh156/saboteur/pull/39)). Both Gemini models were out of free quota by 00:56 IST, and nothing more was proved in the last 1.8 h.
 
-**All runs together:** with the tests from all 26 open crew PRs, ufo's Stryker score goes from **82.20%** to **87.61%** (+5.41 points: 55 more mutants caught, and `src/encoding.ts` reaches 100%). Measured on 23 Dec with the same judge ([`judge-all-prs.json`](runs/judge-all-prs.json)).
+**All runs together:** the crew planted **113** new bugs. ufo's own 489 tests missed **49** of them, and **32** now have a proved test. 13 of the 113 were repeats, and so were 2 of the 32. The 27 replays of past ufo fixes are left out here, but they are part of the numbers per run above.
+
+With the tests from all 26 open crew PRs, ufo's Stryker score goes from **82.20%** to **87.61%** (+5.41 points: 55 more mutants caught, and `src/encoding.ts` reaches 100%). Measured on 23 Dec with the same judge ([`judge-all-prs.json`](runs/judge-all-prs.json)).
 
 Known issues are tracked in [Issues](https://github.com/NakulSingh156/saboteur/issues).
 
