@@ -52,6 +52,27 @@ flowchart LR
 - **Learns.** `state/memory.json` remembers which files and kinds of bugs survive, so later nights aim at the weakest spots. (Survivors were not recorded before 22 Dec, so nights 1 to 4 chose files without this signal; fixed in [#28](https://github.com/NakulSingh156/saboteur/pull/28).) Past fixes that were already replayed, or no longer apply, are skipped. A new mutant that adds the same line to the same file as an already-proved one, from any night, is rejected as a duplicate, so the same blind spot is not published twice.
 - **Readable log.** Every event goes to `runs/<runId>/events.jsonl` and becomes a morning report.
 
+### Watch it work
+
+```bash
+npm run viz            # then open http://localhost:4173/viz
+```
+
+![The crew drawn as a building with its floors apart. The Hunter's floor, Tirion + Omega and Gemini are lit because they are working.](docs/live-view.jpg)
+
+The crew is drawn as a night-shift building: one agent per floor, a lift that carries the bug down, and the outside services across the street. A window is lit only while that part is really working, and nothing moves when nothing happens. It follows a running night live, or replays any night in `runs/`.
+
+| Key | |
+|---|---|
+| `E` | Take the building apart, or put it back |
+| `T` | Guided tour of one real bug, about 75 seconds |
+| `R` | Replay the last bugs of the night at 1×, 10×, 30× or 120×. Drag the time line to jump |
+| `1`–`6`, click, wheel | Go inside an agent, then to its newest record (for the Saboteur, the bug's diff) |
+| `L` | Back to the live crew |
+| `?` | All keys |
+
+Everything on the page comes from two files the crew writes: `events.jsonl` and `steps.jsonl` (one line when a step starts and one when it ends, with the parts it touched). Nights 1 to 5 were recorded before `steps.jsonl` existed, so their replays leave SonarQube, storage and the ufo copies dark, and the page says so. It works offline and only reads files; it can't change a run.
+
 ## Results so far
 
 From the first overnight run, [`runs/2026-12-17T21-32-14.451Z`](runs/2026-12-17T21-32-14.451Z/morning-report.md) (7.5 h, 103 cycles; restarted by hand twice early on, so its longest hands-off stretch is 6.3 h):
@@ -116,6 +137,7 @@ git clone https://github.com/NakulSingh156/ufo ../ufo && (cd ../ufo && pnpm inst
 cp .env.example .env   # then set TARGET_REPO to the absolute path of ../ufo
 
 npm run night          # start (or resume) a night
+npm run viz            # watch it live, or replay a night, at http://localhost:4173/viz
 npm run status         # where the current run is
 npm run report <runId> # rebuild a morning report
 npm run chart          # rebuild runs/learning-curve.svg (optional: <runId>="Label" ...)
@@ -143,7 +165,9 @@ npm test           # vitest with coverage (lcov for SonarQube)
 npm run typecheck  # tsc --noEmit
 ```
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the type check, the tests with coverage and the SonarQube Cloud scan on every push to `main` and on every PR. The quality gate on `main` must pass.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the type check, the tests with coverage and the SonarQube Cloud scan on every push to `main` and on every PR. The quality gate on `main` must pass. The scan covers `src/`; the browser code in `viz/` is outside it, and its logic (`viz/night.js`) is tested in `test/night.test.ts`.
+
+The live view uses the fonts Chakra Petch and Geist Mono, both under the SIL Open Font License (texts in [`viz/fonts/`](viz/fonts/)).
 
 ## How we used the sponsor tools
 
@@ -155,12 +179,13 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the type check,
 
 - **Tirion** (Sonar): the main builder of all the code in `src/` and `test/`, and the model runner inside the crew. Models, free tiers only: NVIDIA-hosted models (Qwen, MiniMax, Kimi) by default, with Google Gemini flash as the fallback.
 - **Omega** (Future AGI): agent runtime and supervisor.
-- **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script. One exception to "Tirion writes the code": the model cooldown in [`src/tirion.ts`](src/tirion.ts) ([#17](https://github.com/NakulSingh156/saboteur/pull/17)) was written by Claude, because on 21 Dec the NVIDIA models Tirion runs on were too degraded to use (over 10 minutes for a one-character edit). The same goes for the Prettier default for `TARGET_FORMAT_CMD` ([#23](https://github.com/NakulSingh156/saboteur/pull/23)) and the duplicate-mutant check ([#24](https://github.com/NakulSingh156/saboteur/pull/24)) on 22 Dec, when Kimi and MiniMax stalled on NVIDIA, Qwen kept sending broken tool calls, and Gemini had used its free daily quota. In the full check of the project on 22 Dec, Tirion wrote [#28](https://github.com/NakulSingh156/saboteur/pull/28), [#29](https://github.com/NakulSingh156/saboteur/pull/29), [#30](https://github.com/NakulSingh156/saboteur/pull/30) and [#31](https://github.com/NakulSingh156/saboteur/pull/31); Claude wrote the night-loop fixes ([#32](https://github.com/NakulSingh156/saboteur/pull/32)), the clean-up ([#35](https://github.com/NakulSingh156/saboteur/pull/35)), the stopping of leftover model calls ([#37](https://github.com/NakulSingh156/saboteur/pull/37)), the handling of work a model commits ([#38](https://github.com/NakulSingh156/saboteur/pull/38)) and the retry after a connection drop ([#39](https://github.com/NakulSingh156/saboteur/pull/39)), and corrected and finished Tirion's drafts of [#33](https://github.com/NakulSingh156/saboteur/pull/33) and [#34](https://github.com/NakulSingh156/saboteur/pull/34).
+- **Claude** (Anthropic): helper for the build spec, code review, testing and bug reports, and for drafting this README and the demo script. One exception to "Tirion writes the code": the model cooldown in [`src/tirion.ts`](src/tirion.ts) ([#17](https://github.com/NakulSingh156/saboteur/pull/17)) was written by Claude, because on 21 Dec the NVIDIA models Tirion runs on were too degraded to use (over 10 minutes for a one-character edit). The same goes for the Prettier default for `TARGET_FORMAT_CMD` ([#23](https://github.com/NakulSingh156/saboteur/pull/23)) and the duplicate-mutant check ([#24](https://github.com/NakulSingh156/saboteur/pull/24)) on 22 Dec, when Kimi and MiniMax stalled on NVIDIA, Qwen kept sending broken tool calls, and Gemini had used its free daily quota. In the full check of the project on 22 Dec, Tirion wrote [#28](https://github.com/NakulSingh156/saboteur/pull/28), [#29](https://github.com/NakulSingh156/saboteur/pull/29), [#30](https://github.com/NakulSingh156/saboteur/pull/30) and [#31](https://github.com/NakulSingh156/saboteur/pull/31); Claude wrote the night-loop fixes ([#32](https://github.com/NakulSingh156/saboteur/pull/32)), the clean-up ([#35](https://github.com/NakulSingh156/saboteur/pull/35)), the stopping of leftover model calls ([#37](https://github.com/NakulSingh156/saboteur/pull/37)), the handling of work a model commits ([#38](https://github.com/NakulSingh156/saboteur/pull/38)) and the retry after a connection drop ([#39](https://github.com/NakulSingh156/saboteur/pull/39)), the live view with its step recording ([`viz/`](viz/), [`src/viz/`](src/viz/), [`src/trace.ts`](src/trace.ts); [#41](https://github.com/NakulSingh156/saboteur/pull/41), [#42](https://github.com/NakulSingh156/saboteur/pull/42)), and corrected and finished Tirion's drafts of [#33](https://github.com/NakulSingh156/saboteur/pull/33) and [#34](https://github.com/NakulSingh156/saboteur/pull/34).
 
 ## Repo layout
 
 ```
 src/            the crew (agents/, loop, checkpoint, memory, ledger, git, sonar, tirion, cli)
+viz/            the live view's page: plain JavaScript and canvas, no libraries
 test/           vitest unit tests for every module (no network, no real tirion)
 runs/           overnight logs, morning reports and proven tests (committed)
 docs/SPEC.md    the build spec Tirion worked from
