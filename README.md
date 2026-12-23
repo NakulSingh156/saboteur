@@ -16,7 +16,7 @@ Built for the [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hack
 | Overnight logs | [`runs/`](runs/) (one folder per night, `events.jsonl` + `morning-report.md` + proven tests) |
 | More than 6 h hands-off | [Night 2](runs/2026-12-18T21-27-38.921Z/) (7 h 28 min), [night 3](runs/2026-12-20T14-06-35.885Z/) (7 h 56 min) and [night 4](runs/2026-12-21T14-01-10.478Z/) (7 h 34 min) each ran from start to finish without a restart |
 | Pull the plug | [Try it yourself](#pull-the-plug) |
-| Demo video | [Script and notes](docs/DEMO.md) |
+| Demo video | [Watch it on YouTube](https://youtu.be/FYY2-vY8a1g) (2:58) · [script and notes](docs/DEMO.md) |
 
 ![Saboteur learning curve: proven blind spots over the hours of each run, and the kill rate per run](runs/learning-curve.svg)
 
