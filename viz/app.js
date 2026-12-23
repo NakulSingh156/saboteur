@@ -83,7 +83,7 @@ function reframe() {
   const small = innerWidth < 1600;
   if (!look.focus) {
     const apart = explode.target === 1;
-    frame([...PARTS.keys()], { l: small ? (apart ? 170 : 118) : apart ? 300 : 150, r: small ? 6 : 24, t: apart ? 16 : small ? 34 : 40, b: (small ? 26 : 34) + caption });
+    frame([...PARTS.keys()], { l: small ? 146 : apart ? 300 : 150, r: small ? 6 : 24, t: apart ? 16 : small ? 34 : 40, b: (small ? 26 : 34) + caption });
     return;
   }
   if (look.beside.length) { frame([look.focus, ...look.beside], { l: 60, r: 60, t: 70, b: 40 + caption }); return; }
@@ -300,7 +300,8 @@ function placeLabels(active) {
     place(node, x, ey - 17, alpha, -100);
     if (alpha > 0.02) leader([[x + 6, ey], [ex, ey]], alpha * 0.8);
     const now = steps.filter((s) => s.to === f.id || s.from === f.id).at(-1);
-    note.textContent = now ? (f.roof ? `bug ${now.cycle} of this night` : now.what) : explode.value > 0.5 ? f.inner.map((t) => t.name.toLowerCase()).join(', ').replaceAll('ufo’s 489', 'ufo’s') : f.short;
+    const apart = explode.value > 0.5 && innerWidth >= 1600;
+    note.textContent = now ? (f.roof ? `bug ${now.cycle} of this night` : now.what) : apart ? f.inner.map((t) => t.name.toLowerCase()).join(', ').replaceAll('ufo’s 489', 'ufo’s') : f.short;
     node.classList.toggle('busy', Boolean(now));
     node.classList.toggle('bad', fails.has(f.id));
   }
@@ -310,7 +311,7 @@ function placeLabels(active) {
     const [x, y] = b.label === 'above' ? scene.project((x0 + x1) / 2, (y0 + y1) / 2, z1 + 0.6) : scene.project(x1, y1, 0);
     place(node, x, b.label === 'above' ? y - node.offsetHeight - 6 : y + 8, alpha, -50);
     const now = steps.filter((s) => s.to === b.id).at(-1);
-    note.textContent = now ? now.what : explode.value > 0.5 ? '' : b.short;
+    note.textContent = now ? now.what : explode.value > 0.5 || innerWidth < 1600 ? '' : b.short;
     node.classList.toggle('busy', Boolean(now));
     node.classList.toggle('bad', fails.has(b.id));
   }
@@ -504,7 +505,7 @@ function tourStops() {
     { ms: 6500, focus: 'prover', play: span('prover'), text: 'Prover checks it: the test passes on correct code, fails with the bug, and ufo’s other tests still pass.' },
     ...(url ? [{ ms: 5500, focus: 'publisher', play: span('publisher'), text: `Publisher opens ${prName(url)} with the proof. A person decides whether to merge.` }] : []),
     { ms: 6500, focus: 'storage', text: 'Every step is saved to disk. Pull the plug, start again, and the crew carries on with the same bug.' },
-    { ms: 8000, explode: true, text: `From picking the file to the finished test: ${duration(c.t1 - c.t0)}, and nobody was awake.` },
+    { ms: 12000, explode: true, play: [c.t0 - 1, c.t1 + 1], text: `The same bug again, start to finish: ${duration(c.t1 - c.t0)} on the clock, with no person in between.` },
     { ms: 3500, text: 'Saboteur. Built with Tirion, run on Omega.' },
   ];
 }
@@ -576,7 +577,7 @@ $('stage').addEventListener('pointermove', (e) => {
     hideHover();
     if (e.shiftKey) { cam.x.target -= dx / scene.view.zoom; cam.y.target -= dy / scene.view.zoom; look.free = true; }
     else {
-      cam.yaw.target = Math.min(68, Math.max(22, cam.yaw.target - dx * 0.12));
+      cam.yaw.target = Math.min(62, Math.max(28, cam.yaw.target - dx * 0.12));
       cam.tilt.target = Math.min(40, Math.max(14, cam.tilt.target + dy * 0.08));
       if (!look.free) reframe();
     }
@@ -682,7 +683,7 @@ async function openRun(runId) {
   night = new Night(await get(`runs/${runId}`));
   shown = '';
   $('runs').value = runId;
-  $('log-name').textContent = `RUNS/${runId.slice(0, 16)}.LOG`;
+  $('log-name').textContent = `RUNS/${runId.slice(0, 16)}`;
   $('untraced').hidden = night.summary.traced;
 }
 

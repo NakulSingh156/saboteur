@@ -14,7 +14,7 @@ export const FLOORS = [
     id: 'storage', name: 'Storage', h: 3.2,
     what: 'Files on disk. After a crash the crew reads the checkpoint and carries on with the same bug.',
     tech: 'JSON and JSONL files', src: 'src/checkpoint.ts',
-    short: 'where the night is saved',
+    short: 'saves every step',
     inner: [
       { name: 'Checkpoint', note: 'the step the crew is on', src: 'src/checkpoint.ts' },
       { name: 'Memory', note: 'what worked, file by file', src: 'src/memory.ts' },
@@ -39,7 +39,7 @@ export const FLOORS = [
     id: 'prover', n: 5, name: 'Prover', h: 4,
     what: 'Three checks decide if the new test is worth keeping. All three must hold.',
     tech: 'vitest in the clean copy of ufo', src: 'src/agents/prover.ts',
-    short: 'checks the test really works',
+    short: 'checks the test works',
     inner: [
       { name: 'Passes on correct code', note: 'check 1', src: 'src/agents/prover.ts', draw: [box(-4, -2, 0, 1.9, 1.9, 1.3), dial('y', -3.05, -0.08, 0.7, 0.42), box(-3.4, -1.4, 1.3, 0.7, 0.7, 0.8)] },
       { name: 'Fails with the bug in', note: 'check 2', src: 'src/agents/prover.ts', draw: [box(-1, -1, 0, 1.9, 1.9, 1.3), dial('y', -0.05, 0.92, 0.7, 0.42), box(-0.4, -0.4, 1.3, 0.7, 0.7, 0.8)] },
@@ -50,7 +50,7 @@ export const FLOORS = [
     id: 'hunter', n: 4, name: 'Hunter', h: 4,
     what: 'Asks a model to write one test that catches the bug the other tests missed.',
     tech: 'Tirion CLI', src: 'src/agents/hunter.ts',
-    short: 'writes a test that catches it',
+    short: 'writes a test for it',
     inner: [
       { name: 'First try', note: 'sees the bug and its description', src: 'src/agents/hunter.ts', draw: desk(-3.8, -3.6) },
       { name: 'Second try', note: 'also told why the first one failed', src: 'src/agents/hunter.ts', draw: desk(0.8, -3.6) },
@@ -97,7 +97,7 @@ export const FLOORS = [
     id: 'loop', name: 'Night loop', h: 3, roof: true,
     what: 'Runs the night: one bug at a time, from Scout to Publisher, until a limit is reached.',
     tech: 'Node.js and TypeScript', src: 'src/loop.ts',
-    short: 'one bug at a time, all night',
+    short: 'one bug at a time',
     inner: [
       { name: 'Limits', note: 'bugs, hours and money', src: 'src/ledger.ts', draw: [box(-3.8, 0.6, 0, 1.6, 2.4, 1.3), dial('x', -2.18, 1.2, 0.7, 0.4), dial('x', -2.18, 2.4, 0.7, 0.4)] },
       { name: 'Winch', note: 'moves the bug to the next agent', src: 'src/loop.ts', draw: [box(-4, 3.2, 0, 3, 1.4, 0.5), { tube: [[-3.8, 3.9, 0.95], [-1.3, 3.9, 0.95], 0.42] }] },
@@ -109,7 +109,7 @@ export const FLOORS = [
 
 export const BLOCKS = [
   {
-    id: 'sonar', name: 'SonarQube Cloud', at: [-13.5, -28.5], size: [5, 5], outside: true, label: 'above',
+    id: 'sonar', name: 'SonarQube Cloud', at: [-14, -28], size: [5, 5], outside: true, label: 'above',
     what: 'Lists open issues in ufo’s code. The Scout sends bugs where the code is already weak.',
     tech: 'SonarQube Cloud web API', src: 'src/sonar.ts', short: 'open issues per file',
     storeys: [{ h: 3.4, name: 'Quality gate', note: 'read on demand' }, { h: 4.6, name: 'Open issues', note: 'counted per file' }],
@@ -121,7 +121,7 @@ export const BLOCKS = [
     storeys: [{ h: 1.6, name: 'Time limit', note: 'then the next model' }, { h: 1.6, name: 'Rest list', note: 'failed models wait' }, { h: 1.8, name: 'Omega supervisor', note: 'one process per call' }],
   },
   {
-    id: 'gemini', name: 'Gemini', at: [-1.5, -28.5], size: [5, 5], outside: true, label: 'above',
+    id: 'gemini', name: 'Gemini', at: [-0.2, -29.6], size: [5, 5], outside: true, label: 'above',
     what: 'Google’s small models. They write the bugs and the tests.',
     tech: 'Google AI API', src: 'src/tirion.ts', short: 'writes bugs and tests',
     storeys: [{ h: 6, name: '3.5 Flash-Lite', note: 'second in line' }, { h: 6, name: '3.1 Flash-Lite', note: 'asked first' }],
