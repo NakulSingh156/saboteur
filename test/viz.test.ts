@@ -5,8 +5,8 @@ import type { Server } from 'node:http';
 import os from 'node:os';
 import { join } from 'node:path';
 import type { EventType, RunEvent } from '../src/runlog.js';
-import { listRuns, loadRun, parseLines, publicEvent, stepsFromEvents, stepsFromTrace, summarize } from '../src/viz/history.js';
-import { createVizServer, isAlive, RunWatcher } from '../src/viz/server.js';
+import { CUT_OFF, isAlive, listRuns, loadRun, parseLines, publicEvent, stepsFromEvents, stepsFromTrace, summarize } from '../src/viz/history.js';
+import { createVizServer, RunWatcher } from '../src/viz/server.js';
 
 const RUN = '2026-12-22T13-32-20.309Z';
 const T0 = Date.UTC(2026, 11, 22, 13, 32, 20);
@@ -71,9 +71,15 @@ describe('history', () => {
     expect(summarize(RUN, [], false)).toMatchObject({ startedAt: 0, cycles: [] });
   });
 
-  it('pairs start and end lines and keeps a cut-off step open', () => {
-    const steps = stepsFromTrace(trace.slice(1) as never);
-    expect(steps).toMatchObject([{ id: 'x-1', t1: null, ok: null }, { id: 'x-2', t0: T0 + 1100, t1: T0 + 1400, ok: true }]);
+  it('pairs start and end lines and keeps a running step open', () => {
+    expect(stepsFromTrace(trace as never)).toMatchObject([{ id: 'x-1', t1: null, ok: null }, { id: 'x-2', t0: T0 + 1100, t1: T0 + 1400, ok: true }]);
+  });
+
+  it('ends a step that a crash cut off with the last line of that process', () => {
+    const cut = { id: 'x-1', t1: T0 + 1400, ok: false, note: CUT_OFF };
+    expect(stepsFromTrace(trace as never, false)[0]).toMatchObject(cut);
+    const restarted = [...trace, { open: true, ts: new Date(T0 + 9000).toISOString(), pid: 7 }, { ...trace[1], id: 'y-1', ts: new Date(T0 + 9100).toISOString() }];
+    expect(stepsFromTrace(restarted as never)).toMatchObject([cut, { id: 'x-2' }, { id: 'y-1', t1: null }]);
   });
 
   it('keeps test output and local paths out of what the page gets', () => {
@@ -93,8 +99,9 @@ describe('history', () => {
 
   it('uses recorded steps when the run has them', async () => {
     await writeRun(RUN, night, trace);
-    const run = await loadRun(dir, RUN);
-    expect(run).toMatchObject({ pid: 4242, summary: { traced: true } });
+    const run = await loadRun(dir, RUN, () => true);
+    expect(run).toMatchObject({ pid: 4242, summary: { traced: true }, steps: [{ t1: null }, { ok: true }] });
+    expect((await loadRun(dir, RUN, () => false)).steps[0].note).toBe(CUT_OFF);
     expect(run.steps.map((s) => s.to)).toEqual(['scout', 'sonar']);
   });
 });

@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, resolve, sep } from 'node:path';
 import { isValidRunId, type RunEvent } from '../runlog.js';
 import type { StepRecord } from '../trace.js';
-import { listRuns, loadRun, parseLines, publicEvent, toVizStep } from './history.js';
+import { isAlive, listRuns, loadRun, parseLines, publicEvent, toVizStep, type OpenRecord } from './history.js';
 
 export type CrewStatus = 'working' | 'finished' | 'crashed' | 'none';
 
@@ -14,15 +14,6 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
 };
-
-export function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
 
 /** Reads whole new lines from a growing file. */
 class Tail {
@@ -100,8 +91,8 @@ export class RunWatcher {
   }
 
   private async advance(send: (type: string, data: unknown) => void): Promise<void> {
-    for (const line of parseLines<StepRecord & { open?: boolean; pid?: number }>((await this.steps?.read()) ?? '')) {
-      if (line.open) {
+    for (const line of parseLines<StepRecord | OpenRecord>((await this.steps?.read()) ?? '')) {
+      if ('open' in line) {
         this.pid = line.pid;
         this.finished = false;
       } else {

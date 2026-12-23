@@ -59,10 +59,36 @@ export function toVizStep(r: StepRecord): VizStep {
   };
 }
 
-/** Pairs the start and end lines. A step that never ended was cut off by a crash. */
-export function stepsFromTrace(records: StepRecord[]): VizStep[] {
+export interface OpenRecord { open: true; ts: string; pid: number }
+
+export const CUT_OFF = 'cut off when the process stopped';
+
+/** True when a process is still running. */
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * Pairs the start and end lines. A step still open when the process is gone
+ * was cut off, so it ends with the last line that process wrote.
+ */
+export function stepsFromTrace(records: (StepRecord | OpenRecord)[], stillRunning = true): VizStep[] {
   const byId = new Map<string, VizStep>();
-  for (const r of records) if (r.id) byId.set(r.id, toVizStep(r));
+  let last = 0;
+  const cutOff = () => {
+    for (const s of byId.values()) if (s.t1 === null) Object.assign(s, { t1: Math.max(last, s.t0 + 1), ok: false, note: CUT_OFF });
+  };
+  for (const r of records) {
+    if ('open' in r) cutOff();
+    else byId.set(r.id, toVizStep(r));
+    last = time(r.ts);
+  }
+  if (!stillRunning) cutOff();
   return [...byId.values()].sort((a, b) => a.t0 - b.t0);
 }
 
@@ -168,15 +194,17 @@ export function publicEvent(e: RunEvent): RunEvent {
 
 const read = (file: string): Promise<string> => fs.readFile(file, 'utf8').catch(() => '');
 
-export async function loadRun(runsDir: string, runId: string): Promise<{ summary: RunSummary; steps: VizStep[]; events: RunEvent[]; pid?: number }> {
+export async function loadRun(runsDir: string, runId: string, alive = isAlive): Promise<{ summary: RunSummary; steps: VizStep[]; events: RunEvent[]; pid?: number }> {
   const events = parseLines<RunEvent>(await read(join(runsDir, runId, 'events.jsonl')));
-  const lines = parseLines<StepRecord & { open?: boolean; pid?: number }>(await read(join(runsDir, runId, 'steps.jsonl')));
+  const lines = parseLines<StepRecord | OpenRecord>(await read(join(runsDir, runId, 'steps.jsonl')));
   const traced = lines.length > 0;
+  const pid = lines.filter((l): l is OpenRecord => 'open' in l).at(-1)?.pid;
+  const summary = summarize(runId, events, traced);
   return {
-    summary: summarize(runId, events, traced),
-    steps: traced ? stepsFromTrace(lines.filter((l) => !l.open)) : stepsFromEvents(events),
+    summary,
+    steps: traced ? stepsFromTrace(lines, !summary.finished && pid !== undefined && alive(pid)) : stepsFromEvents(events),
     events: events.map(publicEvent),
-    pid: lines.filter((l) => l.open).at(-1)?.pid,
+    pid,
   };
 }
 

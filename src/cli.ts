@@ -282,6 +282,10 @@ export async function main(): Promise<void> {
         runsDir: resolve(process.cwd(), process.env['RUNS_DIR'] ?? 'runs'),
         assetsDir: fileURLToPath(new URL('../viz', import.meta.url)),
       });
+      server.once('error', (e) => {
+        console.error((e as NodeJS.ErrnoException).code === 'EADDRINUSE' ? `Port ${port} is already in use. Is the live view open already? Set VIZ_PORT to use another port.` : e.message);
+        process.exitCode = 1;
+      });
       server.listen(port, '127.0.0.1', () => console.log(`Live view: http://localhost:${port}/viz`));
       process.once('SIGINT', () => process.exit(0));
       break;
