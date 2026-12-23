@@ -106,6 +106,8 @@ export class Night {
 
   addEvent(event) {
     const e = { ...event, t: ms(event.ts) };
+    const known = this.events.findLast((x) => x.t === e.t && x.type === e.type && x.cycle === e.cycle);
+    if (known) return known;
     this.events.push(e);
     return e;
   }
