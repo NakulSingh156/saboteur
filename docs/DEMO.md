@@ -1,6 +1,6 @@
 # Demo video script (2:58)
 
-The video follows this script. Saboteur is our project. We built it with the two tools the hackathon asks for: **Tirion**, a coding agent made by Sonar, and **Omega**, an agent framework made by Future AGI.
+[The video](https://youtu.be/FYY2-vY8a1g) follows this script. Saboteur is our project. We built it with the two tools the hackathon asks for: **Tirion**, a coding agent made by Sonar, and **Omega**, an agent framework made by Future AGI.
 
 | Time | Section | On screen | Voice |
 |---|---|---|---|
