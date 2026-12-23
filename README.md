@@ -149,6 +149,10 @@ npm run chart          # rebuild runs/learning-curve.svg (optional: <runId>="Lab
 npm run judge <runId>  # independent Stryker score of the target, without and with that run's proved tests
 ```
 
+The default models need Tirion signed in to NVIDIA or Google. For another provider, set `SABOTEUR_MODELS` and `HUNTER_MODELS` in `.env` to a `provider:model` that your Tirion can use.
+
+No keys at hand? `npm run viz` works right after `npm install` and replays our real nights.
+
 ### Pull the plug
 
 `PUBLISH` is off by default, so this pushes nothing.
