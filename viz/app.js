@@ -346,10 +346,11 @@ function placeInner(p, alpha) {
   for (const [side, group] of [['l', across.slice(0, cut)], ['r', across.slice(cut)]]) {
     group.sort((m, n) => m.a[1] - n.a[1]);
     const gap = 58, top = Math.max(Math.min(...ys), Math.min(...group.map((g) => g.a[1])) - 20);
-    let y = top;
+    const rows = [];
+    for (const g of group) rows.push(rows.length ? Math.max(rows.at(-1) + gap, g.a[1] - 18) : top);
+    const lowest = innerHeight - css('--bottom') - (tour.on ? 112 : 12), over = group.length ? Math.max(0, rows.at(-1) + group.at(-1).n.offsetHeight - lowest) : 0;
     group.forEach((g, i) => {
-      y = i ? Math.max(y + gap, g.a[1] - 18) : top;
-      const x = side === 'l' ? left - 34 : right + 34;
+      const y = rows[i] - over, x = side === 'l' ? left - 34 : right + 34;
       place(g.n, x, y, alpha, side === 'l' ? -100 : 0);
       g.n.style.textAlign = side === 'l' ? 'right' : 'left';
       const edge = side === 'l' ? x + 6 : x - 6;
